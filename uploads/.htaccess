@@ -1,0 +1,5 @@
+# 업로드 폴더 내 스크립트 실행 차단
+<FilesMatch "\.(php|php5|php7|php8|phtml|pl|py|jsp|asp|sh|cgi)$">
+    Require all denied
+</FilesMatch>
+Options -ExecCGI -Indexes

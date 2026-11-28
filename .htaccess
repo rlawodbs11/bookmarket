@@ -1,0 +1,28 @@
+# ==============================================================================
+# BookMarket 웹 서버 환경 설정 및 보안 지침 (.htaccess)
+# ==============================================================================
+
+# [1] 기본 인덱스 문서 설정 (DirectoryIndex)
+# 폴더 루트(/BookMarket/) 접근 시 welcome.php를 기본 메인 페이지로 로드
+DirectoryIndex welcome.php index.php
+
+# [2] 디렉터리 리스팅(파일 목록 노출) 원천 차단 (CWE-548 정보 유출 취약점 방어)
+# 폴더 내 index 파일이 없거나 디렉터리를 직접 요청했을 때 내부 파일 목록 노출 차단
+<IfModule mod_autoindex.c>
+    Options -Indexes
+</IfModule>
+
+# [3] HTTP 예외 및 서버 에러 문서 설정 (CWE-209 서버 정보 유출 방어 & 사용자 이탈 방지)
+# - 404 Not Found: 존재하지 않는 웹 페이지 요청 시 error404.php를 통해 메인(welcome.php)으로 자동 리다이렉트
+# - 403 Forbidden: 접근 권한이 없는 디렉터리/파일 요청 시 error404.php를 통해 메인으로 이동
+# - 500 Internal Server Error: 서버 내부 오류 발생 시 메인 페이지로 안전하게 이동
+ErrorDocument 404 /BookMarket/error404.php
+ErrorDocument 403 /BookMarket/error404.php
+ErrorDocument 500 /BookMarket/welcome.php?error=500
+
+# [4] HTTP 보안 응답 헤더 설정 (클릭재킹, MIME 스니핑, Referrer 정보 최소화)
+<IfModule mod_headers.c>
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>

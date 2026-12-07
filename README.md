@@ -36,6 +36,7 @@ mariadb -u root -e "ALTER USER 'root'@'localhost' IDENTIFIED BY '1234'; ALTER US
 php createTable.php
 chmod -R 775 uploads
 ```
+> **도서 카탈로그 자동 복원:** `database/book_catalog_seed.sql`에 38권 도서 카탈로그가 함께 포함되어 있어, 새 PC/노트북에서 `createTable.php`를 실행하면 `uploads/` 표지 이미지와 동일한 도서 데이터가 자동으로 복원됩니다.
 
 ### 5. 웹 서버 실행 및 접속
 ```bash
@@ -67,13 +68,47 @@ Ollama를 설치하지 않아도 PHP 로컬 챗봇 엔진으로 자동 전환되
 ```bash
 # macOS (Homebrew)
 brew install ollama
-ollama serve &
+launchctl setenv OLLAMA_KEEP_ALIVE 3m
+brew services start ollama
 ollama pull qwen2.5:3b
 ```
 *(Windows에서는 Ollama 공식 설치 후 터미널에서 `ollama pull qwen2.5:3b` 실행)*
 
+#### 메모리 자동 해제(`keep_alive`) 및 수동 해제 조치 가이드
+- BookMarket은 `.env`의 `OLLAMA_KEEP_ALIVE`(기본값 `3m`) 설정을 통해 **마지막 요청 후 3분간 유휴 상태이면 모델이 RAM에서 자동으로 내려가도록** 구성되어 있습니다.
+- 응답 직후 즉시 메모리를 비우고 싶다면 `.env`에서 `OLLAMA_KEEP_ALIVE=0`으로 변경하세요.
+- **자동으로 메모리가 내려가지 않을 때의 조치 방법:**
+  1. **현재 메모리에 올라간 모델 확인**
+     ```bash
+     ollama ps
+     ```
+  2. **모델 수동 메모리 해제 (`stop`)**
+     ```bash
+     ollama stop qwen2.5:3b
+     ```
+  3. **API 호출로 즉시 메모리 해제 (`keep_alive: 0`)**
+     ```bash
+     curl -s http://127.0.0.1:11434/api/generate -d '{"model":"qwen2.5:3b","keep_alive":0}'
+     ```
+  4. **Ollama 서비스 재시작 또는 중지**
+     ```bash
+     # macOS (Homebrew 서비스)
+     brew services restart ollama
+     # 완전히 종료할 경우
+     brew services stop ollama
+     ```
+  5. **프로세스가 응답하지 않을 때 강제 종료**
+     ```bash
+     # macOS / Linux
+     pkill -f ollama
+     ```
+     ```powershell
+     # Windows (PowerShell / CMD)
+     taskkill /IM ollama.exe /F
+     ```
+
 ---
 
 ## 기본 테스트 계정
-- **관리자**: 아이디 `admin` / 비밀번호 `1234`
+- **관리자**: 아이디 `admin` / 비밀번호는 `.env`의 `BM_ADMIN_PASS` 설정값 참조 (`createTable.php` 실행 시 자동 반영)
 - 일반 회원은 **회원가입** 페이지(`addMember.php`)에서 바로 생성할 수 있습니다. (영문+숫자 조합 8자 이상)

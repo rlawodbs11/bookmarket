@@ -48,6 +48,7 @@
     }
 
     require_once "./dbconn.php";
+    $csrfToken = getCsrfToken();
     // 주문 확인 페이지에서 '정보 수정'을 눌러 돌아온 경우, 이전에 입력했던 배송 정보를 세션에서 복원
     $prevShipping = $_SESSION["shipping"] ?? [];
     $defaultName = $prevShipping["name"] ?? "";
@@ -78,7 +79,7 @@
 <head>
     <meta charset="utf-8">
     <title>배송 정보 입력 - BookMarket</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
 </head>
 <body class="d-flex flex-column h-100">
     <?php
@@ -99,8 +100,14 @@
             <div class="row justify-content-center">
                 <div class="col-md-8">
                     <div class="card p-4 shadow-sm border rounded-3 bg-light">
+                        <?php if (($_GET["error"] ?? "") === "csrf"): ?>
+                            <div class="alert alert-danger border rounded-0 small mb-3" role="alert">
+                                유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.
+                            </div>
+                        <?php endif; ?>
                         <!-- 배송 정보 입력 폼: 제출 시 orderConfirmation.php로 POST 전송 -->
                         <form name="shippingForm" action="./orderConfirmation.php" method="post">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                             <div class="mb-3 row">
                                 <label for="name" class="col-sm-3 col-form-label fw-bold">성명</label>
                                 <div class="col-sm-9">

@@ -14,10 +14,6 @@
 
 header('Content-Type: application/json; charset=utf-8');
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
 require_once "./dbconn.php";
 require_once "./model.php";
 require_once "./chatbotConfig.php";
@@ -40,6 +36,17 @@ $checkoutData = (isset($data['checkout_data']) && is_array($data['checkout_data'
 $pageContext = (isset($data['page_context']) && is_array($data['page_context'])) ? $data['page_context'] : [];
 $isStream = !empty($data['stream']);
 $csrfToken = (string)($data['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''));
+
+// [보안 검증] 챗봇 요청 CSRF 토큰 검증
+if (!verifyCsrfToken($csrfToken)) {
+    http_response_code(403);
+    echo json_encode([
+        'reply' => '🛡️ 유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.',
+        'engine' => 'security_guard',
+        'engine_label' => '🛡️ 보안 검증'
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
 // 요청 모드: 명시적 'local' 외에는 모두 로컬 Ollama LLM('ollama') 우선 실행 후 PHP 로컬 폴백
 $rawMode = trim($data['mode'] ?? (defined('CHATBOT_DEFAULT_MODE') ? CHATBOT_DEFAULT_MODE : 'ollama'));
 $reqMode = ($rawMode === 'local') ? 'local' : 'ollama';
@@ -50,14 +57,14 @@ if (empty($userMessage)) {
 }
 
 // ----------------------------------------------------------------------------
-// [보안 개선 1: Rate Limiting - 초당 과도한 요청 및 DoS/할당량 고갈 방어]
+// [보안 개선 1: Rate Limiting - 세션 디바운스 + DB/IP 기반 분당 요청 제한]
 // ----------------------------------------------------------------------------
 $now = microtime(true);
 $lastChatTime = $_SESSION['last_chat_timestamp'] ?? 0;
-if (($now - $lastChatTime) < 0.6) {
+if (($now - $lastChatTime) < 0.6 || !checkChatbotIpRateLimit($conn, 20)) {
     http_response_code(429);
     echo json_encode([
-        'reply' => '⚠️ 질문을 너무 빠르게 연속으로 보내셨습니다. 잠시 숨을 고르고 다시 입력해주세요.',
+        'reply' => '⚠️ 요청 빈도 제한을 초과했습니다. 잠시 후 다시 입력해주세요.',
         'engine' => 'rate_limit',
         'engine_label' => '🛡️ 요청 빈도 제한'
     ], JSON_UNESCAPED_UNICODE);

@@ -17,8 +17,8 @@
  * ============================================================================
  */
 
-// 세션을 시작하여 현재 로그인한 사용자의 정보를 확인합니다.
-session_start();
+// 데이터베이스 연결 및 보안 헬퍼 함수(verifyCsrfToken 등) 로드
+require_once "./dbconn.php";
 
 // [보안 1단계] 관리자 권한 확인: 비로그인 상태이거나 아이디가 'admin'이 아니면 로그인 페이지로 이동
 if (!isset($_SESSION['sessionId']) || $_SESSION['sessionId'] !== 'admin') {
@@ -26,17 +26,14 @@ if (!isset($_SESSION['sessionId']) || $_SESSION['sessionId'] !== 'admin') {
     exit;
 }
 
-// 데이터베이스 연결 및 보안 헬퍼 함수(verifyCsrfToken 등) 로드
-require "./dbconn.php";
-
-// [보안 2단계] CSRF 토큰 검증: 정상적인 회원 관리 페이지에서 클릭한 요청인지 확인
-if (!verifyCsrfToken($_GET['token'] ?? '')) {
-    echo "<script>alert('잘못된 요청입니다(CSRF 토큰 오류).'); location.href='adminMembers.php';</script>";
+// [보안 2단계] POST 요청 및 CSRF 토큰 검증
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !verifyCsrfToken($_POST['csrf_token'] ?? $_POST['token'] ?? '')) {
+    echo "<script>alert('유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.'); location.href='adminMembers.php';</script>";
     exit;
 }
 
-// 삭제할 대상 회원의 아이디를 GET 파라미터에서 추출하고 앞뒤 공백을 제거
-$id = isset($_GET['id']) ? trim($_GET['id']) : '';
+// 삭제할 대상 회원의 아이디를 POST 파라미터에서 추출하고 앞뒤 공백을 제거
+$id = isset($_POST['id']) ? trim($_POST['id']) : '';
 
 // 아이디가 비어있는 경우 예외 처리
 if (empty($id)) {

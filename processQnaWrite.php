@@ -39,7 +39,7 @@ if (empty($sessionId)) {
 // 2. CSRF 토큰 검증
 $csrfToken = $_POST["csrf_token"] ?? "";
 if (!verifyCsrfToken($csrfToken)) {
-    echo "<script>alert('비정상적인 요청이거나 세션이 만료되었습니다(CSRF 토큰 오류).'); location.href='./qnaList.php';</script>";
+    echo "<script>alert('유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.'); location.href='./qnaList.php';</script>";
     exit;
 }
 

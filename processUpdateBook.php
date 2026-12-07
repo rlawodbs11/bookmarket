@@ -46,7 +46,7 @@ if ($_SERVER["REQUEST_METHOD"] !== "POST") {
 // CSRF 토큰 검증으로 위조된 수정 요청 차단
 if (!verifyCsrfToken($_POST["csrf_token"] ?? "")) {
     echo "<script>
-        alert('잘못된 요청입니다(CSRF 토큰 오류).');
+        alert('유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.');
         history.back();
     </script>";
     exit;
@@ -68,6 +68,23 @@ $link = isset($_POST["link"]) ? trim($_POST["link"]) : "";
 if (empty($bookId) || empty($name) || empty($author)) {
     echo "<script>
         alert('필수 입력 항목이 누락되었습니다.');
+        history.back();
+    </script>";
+    exit;
+}
+
+if ($unitPrice < 0 || $unitsInStock < 0) {
+    echo "<script>
+        alert('가격과 재고 수는 0 이상의 정수만 입력할 수 있습니다.');
+        history.back();
+    </script>";
+    exit;
+}
+
+$descLen = mb_strlen($description, 'utf-8');
+if ($descLen < 10 || $descLen > 2000) {
+    echo "<script>
+        alert('상세설명은 10자 이상 2,000자 이하로 입력해야 합니다.');
         history.back();
     </script>";
     exit;
@@ -111,6 +128,13 @@ if (isset($_FILES["bookImage"]) && $_FILES["bookImage"]["error"] !== UPLOAD_ERR_
 
 // 외부 링크 http/https 프로토콜 검증
 $safeLink = sanitizeHttpUrl($link);
+if ($link !== "" && $safeLink === "") {
+    echo "<script>
+        alert('외부 구매 링크는 http:// 또는 https:// 주소만 입력할 수 있습니다.');
+        history.back();
+    </script>";
+    exit;
+}
 
 // DB에 업데이트할 데이터 배열 구성
 $updateData = [

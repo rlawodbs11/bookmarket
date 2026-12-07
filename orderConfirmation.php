@@ -24,10 +24,9 @@
  *           현재 페이지에서 곧바로 배송 정보를 렌더링할 수 있습니다.
  * ============================================================================
  */
-    // 세션 시작
-    if (session_status() === PHP_SESSION_NONE) {
-        session_start();
-    }
+    require_once "./dbconn.php";
+    require_once "./siteSettings.php";
+    $csrfToken = getCsrfToken();
 
     // 회원 로그인 필수
     if (empty($_SESSION["sessionId"])) {
@@ -46,6 +45,10 @@
     // [핵심 로직] shippingInfo.php에서 POST로 배송 정보가 넘어왔다면 세션($_SESSION["shipping"])에 연관 배열로 저장
     // (교재의 setcookie("Shipping_...", $value, time() + 86400) 역할을 서버 세션으로 안전하게 대체)
     if ($_SERVER["REQUEST_METHOD"] === "POST") {
+        if (!verifyCsrfToken($_POST["csrf_token"] ?? "")) {
+            header("Location: ./shippingInfo.php?error=csrf");
+            exit;
+        }
         $_SESSION["shipping"] = [
             "name" => trim($_POST["name"] ?? ""),
             "shippingDate" => trim($_POST["shippingDate"] ?? ""),
@@ -70,7 +73,7 @@
 <head>
     <meta charset="utf-8">
     <title>주문 정보 확인 - BookMarket</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
 </head>
 <body class="d-flex flex-column h-100">
     <?php
@@ -120,7 +123,7 @@
                         <h4 class="fw-bold mb-3 border-bottom pb-2 text-primary">주문 내역</h4>
                         <div class="table-responsive">
                             <table class="table table-hover align-middle text-center mb-0">
-                                <thead class="table-dark">
+                                <thead>
                                     <tr>
                                         <th style="width: 20%;">도서코드</th>
                                         <th style="width: 40%;">도서명</th>
@@ -146,10 +149,22 @@
                                         </tr>
                                     <?php endforeach; ?>
                                 </tbody>
+                                <?php
+                                    $shipInfo = calculateShippingFee($conn, $totalSum);
+                                    $finalTotal = $totalSum + (int)$shipInfo["fee"];
+                                ?>
                                 <tfoot>
+                                    <tr>
+                                        <td colspan="4" class="text-end text-muted py-2">상품 합계:</td>
+                                        <td class="fw-semibold py-2 tabular-nums"><?php echo number_format($totalSum); ?>원</td>
+                                    </tr>
+                                    <tr>
+                                        <td colspan="4" class="text-end text-muted py-2">배송비:</td>
+                                        <td class="fw-semibold py-2 tabular-nums"><?php echo htmlspecialchars($shipInfo["label"]); ?></td>
+                                    </tr>
                                     <tr class="table-light">
                                         <td colspan="4" class="text-end fw-bold fs-5 py-3">최종 결제 금액:</td>
-                                        <td class="fw-bold fs-4 text-danger py-3"><?php echo number_format($totalSum); ?>원</td>
+                                        <td class="fw-bold fs-4 text-danger py-3 tabular-nums"><?php echo number_format($finalTotal); ?>원</td>
                                     </tr>
                                 </tfoot>
                             </table>
@@ -159,7 +174,10 @@
                     <!-- 3. 하단 제어 버튼 (정보 수정 / 주문 완료 / 주문 취소) -->
                     <div class="text-center d-flex justify-content-center gap-3">
                         <a href="./shippingInfo.php" class="btn btn-secondary px-4 py-2">정보 수정</a>
-                        <a href="./thankCustomer.php" class="btn btn-success px-4 py-2 fw-bold">주문 완료 &raquo;</a>
+                        <form action="./thankCustomer.php" method="post" class="d-inline m-0">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+                            <button type="submit" class="btn btn-primary px-4 py-2 fw-bold">주문 완료 &raquo;</button>
+                        </form>
                         <a href="./cart.php" class="btn btn-outline-danger px-4 py-2">주문 취소</a>
                     </div>
                 </div>

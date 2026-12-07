@@ -49,7 +49,7 @@
 <head>
     <meta charset="utf-8">
     <title>도서 수정 - BookMarket</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
 </head>
 <body class="d-flex flex-column h-100">
     <?php
@@ -172,7 +172,7 @@
                                 <label for="description" class="col-sm-2 col-form-label fw-bold">상세설명</label>
                                 <div class="col-sm-10">
                                     <!-- textarea는 value 속성이 아니라 여는 태그와 닫는 태그 사이에 기존 내용을 출력해야 함 -->
-                                    <textarea id="description" name="description" class="form-control" rows="4" required><?php echo htmlspecialchars($book["description"]); ?></textarea>
+                                    <textarea id="description" name="description" class="form-control" rows="4" maxlength="2000" required><?php echo htmlspecialchars($book["description"]); ?></textarea>
                                 </div>
                             </div>
 

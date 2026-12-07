@@ -19,6 +19,11 @@
  * ============================================================================
  */
 require_once "./dbconn.php";
+if (isset($_SESSION["sessionId"])) {
+    header("Location: ./welcome.php");
+    exit;
+}
+$csrfToken = getCsrfToken();
 
 $editorialQuotes = [
     ['좋은 책 한 권이 하루의 결을 바꿉니다.', 'BOOKMARKET CURATION · ISSUE 01'],
@@ -35,7 +40,7 @@ $pickedQuote = $editorialQuotes[array_rand($editorialQuotes)];
     <meta charset="utf-8">
     <title>회원가입 — BookMarket</title>
     <!-- Bootstrap 5.3 CSS 로드 -->
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
 </head>
 <body class="d-flex flex-column h-100">
     <!-- 상단 공통 네비게이션 바 포함 -->
@@ -84,6 +89,7 @@ $pickedQuote = $editorialQuotes[array_rand($editorialQuotes)];
 
                     <!-- 회원가입 폼: 제출(onsubmit) 시 checkMemberForm()이 true를 반환해야만 processAddMember.php로 전송됨 -->
                     <form name="newMember" action="./processAddMember.php" method="post" onsubmit="return checkMemberForm()">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                         <div class="row g-3">
                             <!-- 1. 아이디 입력 (4~12자 제한) -->
                             <div class="col-12">

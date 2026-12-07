@@ -41,7 +41,7 @@
 <head>
     <meta charset="utf-8">
     <title>도서 편집 및 삭제 - BookMarket</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
 </head>
 <body class="d-flex flex-column h-100">
     <?php
@@ -118,14 +118,29 @@
                     cancelButtonText: '취소'
                 }).then((result) => {
                     if (result.isConfirmed) {
-                        location.href = './deleteBook.php?id=' + encodeURIComponent(bookId) + '&token=' + encodeURIComponent(csrfToken);
+                        submitDeleteBookPost(bookId, csrfToken);
                     }
                 });
             } else {
                 if (confirm(`'${bookName}' 도서를 삭제하시겠습니까?`)) {
-                    location.href = './deleteBook.php?id=' + encodeURIComponent(bookId) + '&token=' + encodeURIComponent(csrfToken);
+                    submitDeleteBookPost(bookId, csrfToken);
                 }
             }
+        }
+
+        function submitDeleteBookPost(bookId, csrfToken) {
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = './deleteBook.php';
+            [['id', bookId], ['csrf_token', csrfToken]].forEach(([k, v]) => {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = k;
+                input.value = v;
+                form.appendChild(input);
+            });
+            document.body.appendChild(form);
+            form.submit();
         }
     </script>
 

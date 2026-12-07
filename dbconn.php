@@ -22,6 +22,9 @@
 
 // 한국 표준시(KST, UTC+9)로 기본 시간대 설정 (가입일시, 게시글 작성일시, 방문 기록 등의 시간을 정확히 기록하기 위함)
 date_default_timezone_set("Asia/Seoul");
+if (!headers_sent()) {
+    @header_remove('X-Powered-By');
+}
 
 // ----------------------------------------------------------------------------
 // [0] 보안 강화 세션 초기화 함수 (HttpOnly, SameSite, Secure 플래그 적용)
@@ -61,11 +64,13 @@ startSecureSession();
 // ※ 교수님 질문 포인트: 왜 'localhost' 대신 '127.0.0.1'을 사용했나요?
 // -> Windows/XAMPP 환경에서 'localhost'를 쓰면 IPv6(::1)나 이름 해석(DNS Lookup) 과정을 거쳐 미세한 지연이 발생할 수 있으나,
 //    IPv4 루프백 주소인 '127.0.0.1'을 직접 지정하면 TCP/IP로 즉시 빠르게 연결됩니다.
-$db_host = getenv('BM_DB_HOST') ?: "127.0.0.1";       // DB 서버 호스트 주소 (환경변수 우선, 로컬 IPv4 폴백)
-$db_user = getenv('BM_DB_USER') ?: "root";            // DB 접속 계정 아이디
-$db_pass = getenv('BM_DB_PASS') ?: "1234";            // DB 접속 계정 비밀번호
-$db_name = getenv('BM_DB_NAME') ?: "BookMarketDB";    // 사용할 데이터베이스 이름
-$db_port = (int)(getenv('BM_DB_PORT') ?: 3306);       // MySQL 기본 포트 번호
+require_once __DIR__ . '/env.php';
+$dbConfig = bm_get_db_config();
+$db_host = $dbConfig['host'];       // DB 서버 호스트 주소 (환경변수/.env 우선, 로컬 IPv4 폴백)
+$db_user = $dbConfig['user'];       // DB 접속 계정 아이디
+$db_pass = $dbConfig['pass'];       // DB 접속 계정 비밀번호
+$db_name = $dbConfig['name'];       // 사용할 데이터베이스 이름
+$db_port = $dbConfig['port'];       // MySQL 기본 포트 번호
 
 // mysqli 절차지향 방식으로 MySQL 데이터베이스 서버에 연결하여 연결 객체($conn) 생성
 $conn = mysqli_connect($db_host, $db_user, $db_pass, $db_name, $db_port);
@@ -221,5 +226,276 @@ function getSessionCartTotalCount(): int {
         }
     }
     return $total;
+}
+
+/**
+ * [보안] DB/IP 기반 무차별 대입(Brute-Force) 방어 테이블 보장 및 레이트 리밋 헬퍼
+ */
+function ensureRateLimitTable($conn): void {
+    static $ensured = false;
+    if ($ensured || !$conn) return;
+    $ensured = true;
+    @mysqli_query($conn, "CREATE TABLE IF NOT EXISTS security_rate_limit (
+        action_key VARCHAR(128) NOT NULL PRIMARY KEY,
+        fail_count INT NOT NULL DEFAULT 0,
+        lock_until INT NOT NULL DEFAULT 0,
+        updated_at INT NOT NULL DEFAULT 0
+    ) DEFAULT CHARSET=utf8mb4");
+}
+
+function bm_get_client_ip(): string {
+    return substr(trim((string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1')), 0, 45);
+}
+
+function bm_rate_limit_keys(string $scope, string $identifier): array {
+    $ip = bm_get_client_ip();
+    $cleanId = strtolower(trim($identifier));
+    $keys = [
+        ['key' => "{$scope}:ip:{$ip}", 'max' => 15]
+    ];
+    if ($cleanId !== '') {
+        $acctKey = "{$scope}:acct:{$ip}:" . substr(hash('sha256', $cleanId), 0, 32);
+        $keys[] = ['key' => $acctKey, 'max' => 5];
+    }
+    return $keys;
+}
+
+function checkRateLimit($conn, string $scope, string $identifier = ''): int {
+    if (!$conn) return 0;
+    ensureRateLimitTable($conn);
+    $now = time();
+    $maxLockUntil = 0;
+    foreach (bm_rate_limit_keys($scope, $identifier) as $entry) {
+        $stmt = mysqli_prepare($conn, "SELECT lock_until FROM security_rate_limit WHERE action_key = ? LIMIT 1");
+        if ($stmt) {
+            mysqli_stmt_bind_param($stmt, "s", $entry['key']);
+            mysqli_stmt_execute($stmt);
+            $res = mysqli_stmt_get_result($stmt);
+            $row = $res ? mysqli_fetch_assoc($res) : null;
+            mysqli_stmt_close($stmt);
+            if ($row && (int)$row['lock_until'] > $now) {
+                $maxLockUntil = max($maxLockUntil, (int)$row['lock_until']);
+            }
+        }
+    }
+    return $maxLockUntil;
+}
+
+function recordRateLimitFailure($conn, string $scope, string $identifier = '', int $maxFails = 5, int $lockSeconds = 300): array {
+    if (!$conn) return ['fail_count' => 1, 'lock_until' => 0];
+    ensureRateLimitTable($conn);
+    $now = time();
+    $acctFailCount = 0;
+    $maxLockUntil = 0;
+
+    foreach (bm_rate_limit_keys($scope, $identifier) as $entry) {
+        $limit = (strpos($entry['key'], ':ip:') !== false) ? max($maxFails * 3, 15) : $maxFails;
+        $stmt = mysqli_prepare($conn, "SELECT fail_count, lock_until, updated_at FROM security_rate_limit WHERE action_key = ? LIMIT 1");
+        $failCount = 0;
+        $lockUntil = 0;
+        if ($stmt) {
+            mysqli_stmt_bind_param($stmt, "s", $entry['key']);
+            mysqli_stmt_execute($stmt);
+            $res = mysqli_stmt_get_result($stmt);
+            if ($row = ($res ? mysqli_fetch_assoc($res) : null)) {
+                $prevUpdated = (int)$row['updated_at'];
+                $prevLock = (int)$row['lock_until'];
+                // 이전 잠금이 이미 만료되었거나 30분 이상 지났으면 카운트 초기화
+                if (($prevLock > 0 && $prevLock <= $now) || ($now - $prevUpdated > 1800)) {
+                    $failCount = 0;
+                } else {
+                    $failCount = (int)$row['fail_count'];
+                }
+            }
+            mysqli_stmt_close($stmt);
+        }
+        $failCount++;
+        if ($failCount >= $limit) {
+            $lockUntil = $now + $lockSeconds;
+        }
+        $up = mysqli_prepare($conn, "INSERT INTO security_rate_limit (action_key, fail_count, lock_until, updated_at) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE fail_count = VALUES(fail_count), lock_until = VALUES(lock_until), updated_at = VALUES(updated_at)");
+        if ($up) {
+            mysqli_stmt_bind_param($up, "siii", $entry['key'], $failCount, $lockUntil, $now);
+            mysqli_stmt_execute($up);
+            mysqli_stmt_close($up);
+        }
+        if (strpos($entry['key'], ':acct:') !== false) {
+            $acctFailCount = $failCount;
+        }
+        if ($lockUntil > $maxLockUntil) {
+            $maxLockUntil = $lockUntil;
+        }
+    }
+
+    return ['fail_count' => $acctFailCount ?: 1, 'lock_until' => $maxLockUntil];
+}
+
+function clearRateLimit($conn, string $scope, string $identifier = ''): void {
+    if (!$conn) return;
+    ensureRateLimitTable($conn);
+    foreach (bm_rate_limit_keys($scope, $identifier) as $entry) {
+        if (strpos($entry['key'], ':ip:') !== false) continue; // 계정별 잠금/실패만 초기화
+        $stmt = mysqli_prepare($conn, "DELETE FROM security_rate_limit WHERE action_key = ?");
+        if ($stmt) {
+            mysqli_stmt_bind_param($stmt, "s", $entry['key']);
+            mysqli_stmt_execute($stmt);
+            mysqli_stmt_close($stmt);
+        }
+    }
+}
+
+/**
+ * [보안] 챗봇 IP 기반 분당 요청 제한 (쿠키 삭제/세션 우회 LLM 자원 고갈 방어)
+ * - 60초 윈도우 내 $maxPerMinute회 초과 시 false 반환
+ */
+function checkChatbotIpRateLimit($conn, int $maxPerMinute = 20): bool {
+    if (!$conn) return true;
+    ensureRateLimitTable($conn);
+    $ip = bm_get_client_ip();
+    $key = "chatbot:ip:{$ip}";
+    $now = time();
+
+    $count = 0;
+    $windowStart = $now;
+    $stmt = mysqli_prepare($conn, "SELECT fail_count, updated_at FROM security_rate_limit WHERE action_key = ? LIMIT 1");
+    if ($stmt) {
+        mysqli_stmt_bind_param($stmt, "s", $key);
+        mysqli_stmt_execute($stmt);
+        $res = mysqli_stmt_get_result($stmt);
+        if ($row = ($res ? mysqli_fetch_assoc($res) : null)) {
+            $prevAt = (int)$row['updated_at'];
+            if ($now - $prevAt < 60) {
+                $count = (int)$row['fail_count'];
+                $windowStart = $prevAt;
+            }
+        }
+        mysqli_stmt_close($stmt);
+    }
+
+    if ($count >= $maxPerMinute) {
+        return false;
+    }
+
+    $newCount = $count + 1;
+    $up = mysqli_prepare($conn, "INSERT INTO security_rate_limit (action_key, fail_count, lock_until, updated_at) VALUES (?, ?, 0, ?) ON DUPLICATE KEY UPDATE fail_count = VALUES(fail_count), updated_at = VALUES(updated_at)");
+    if ($up) {
+        mysqli_stmt_bind_param($up, "sii", $key, $newCount, $windowStart);
+        mysqli_stmt_execute($up);
+        mysqli_stmt_close($up);
+    }
+    return true;
+}
+
+/**
+ * [기능 1] 찜하기(위시리스트) 테이블 자동 보장 및 조회 헬퍼
+ */
+function ensureWishlistTable($conn): void {
+    static $done = false;
+    if ($done || !$conn) return;
+    @mysqli_query($conn, "CREATE TABLE IF NOT EXISTS wishlist (
+        w_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        member_id VARCHAR(50) NOT NULL,
+        b_id VARCHAR(50) NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_member_book (member_id, b_id),
+        INDEX idx_wishlist_member (member_id)
+    ) DEFAULT CHARSET=utf8mb4");
+    $done = true;
+}
+
+function getUserWishlistIds($conn, string $memberId): array {
+    $map = [];
+    if (!$conn || $memberId === '') return $map;
+    ensureWishlistTable($conn);
+    $stmt = mysqli_prepare($conn, "SELECT b_id FROM wishlist WHERE member_id = ?");
+    if ($stmt) {
+        mysqli_stmt_bind_param($stmt, "s", $memberId);
+        mysqli_stmt_execute($stmt);
+        $res = mysqli_stmt_get_result($stmt);
+        if ($res) {
+            while ($row = mysqli_fetch_assoc($res)) {
+                $map[(string)$row['b_id']] = true;
+            }
+        }
+        mysqli_stmt_close($stmt);
+    }
+    return $map;
+}
+
+/**
+ * [기능 2] 최근 본 도서 기록 (세션 + HttpOnly 쿠키, 최대 5권)
+ */
+function recordRecentBook(string $bookId): void {
+    $bookId = trim($bookId);
+    if ($bookId === '' || !preg_match('/^[a-zA-Z0-9_\-]+$/', $bookId)) return;
+
+    $list = [];
+    if (!empty($_SESSION['recent_books']) && is_array($_SESSION['recent_books'])) {
+        $list = $_SESSION['recent_books'];
+    } elseif (!empty($_COOKIE['bm_recent_books'])) {
+        $list = array_filter(explode(',', (string)$_COOKIE['bm_recent_books']));
+    }
+
+    $cleaned = [$bookId];
+    foreach ($list as $item) {
+        $item = trim((string)$item);
+        if ($item !== '' && $item !== $bookId && preg_match('/^[a-zA-Z0-9_\-]+$/', $item)) {
+            $cleaned[] = $item;
+        }
+        if (count($cleaned) >= 5) break;
+    }
+
+    $_SESSION['recent_books'] = $cleaned;
+    if (!headers_sent()) {
+        @setcookie('bm_recent_books', implode(',', $cleaned), [
+            'expires' => time() + (7 * 86400),
+            'path' => '/',
+            'httponly' => true,
+            'samesite' => 'Lax'
+        ]);
+    }
+}
+
+function getRecentBooks($conn, int $limit = 5): array {
+    if (!$conn) return [];
+    $ids = [];
+    if (!empty($_SESSION['recent_books']) && is_array($_SESSION['recent_books'])) {
+        $ids = $_SESSION['recent_books'];
+    } elseif (!empty($_COOKIE['bm_recent_books'])) {
+        $ids = array_filter(explode(',', (string)$_COOKIE['bm_recent_books']));
+    }
+
+    $validIds = [];
+    foreach ($ids as $bid) {
+        $bid = trim((string)$bid);
+        if ($bid !== '' && preg_match('/^[a-zA-Z0-9_\-]+$/', $bid) && !in_array($bid, $validIds, true)) {
+            $validIds[] = $bid;
+        }
+        if (count($validIds) >= $limit) break;
+    }
+    if (empty($validIds)) return [];
+
+    $placeholders = implode(',', array_fill(0, count($validIds), '?'));
+    $types = str_repeat('s', count($validIds));
+    $sql = "SELECT b_id, b_name, b_author, b_category, b_unitPrice, b_unitsInStock, b_fileName FROM book WHERE b_id IN ({$placeholders})";
+    $byId = [];
+    $stmt = mysqli_prepare($conn, $sql);
+    if ($stmt) {
+        mysqli_stmt_bind_param($stmt, $types, ...$validIds);
+        mysqli_stmt_execute($stmt);
+        $res = mysqli_stmt_get_result($stmt);
+        if ($res) {
+            while ($row = mysqli_fetch_assoc($res)) {
+                $byId[(string)$row['b_id']] = $row;
+            }
+        }
+        mysqli_stmt_close($stmt);
+    }
+
+    $ordered = [];
+    foreach ($validIds as $bid) {
+        if (isset($byId[$bid])) $ordered[] = $byId[$bid];
+    }
+    return $ordered;
 }
 ?>

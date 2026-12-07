@@ -22,11 +22,7 @@
  * ============================================================================
  */
 
-// 세션 시작 및 DB 연결 모듈 로드
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-require "./dbconn.php";
+require_once "./dbconn.php";
 
 // 현재 로그인된 사용자 아이디 가져오기
 $sessionId = isset($_SESSION["sessionId"]) ? $_SESSION["sessionId"] : "";
@@ -43,9 +39,9 @@ if ($sessionId === "admin") {
     exit;
 }
 
-// [보안 검증 3] URL 쿼리 스트링으로 전달된 CSRF 토큰 검증 (강제 회원탈퇴 CSRF 공격 차단)
-if (!verifyCsrfToken($_GET["token"] ?? "")) {
-    echo "<script>alert('잘못된 요청입니다(CSRF 토큰 오류).'); history.back();</script>";
+// [보안 검증 3] POST 요청 및 CSRF 토큰 검증 (강제 회원탈퇴 CSRF 공격 차단)
+if ($_SERVER["REQUEST_METHOD"] !== "POST" || !verifyCsrfToken($_POST["csrf_token"] ?? $_POST["token"] ?? "")) {
+    echo "<script>alert('유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.'); history.back();</script>";
     exit;
 }
 

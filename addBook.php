@@ -42,7 +42,7 @@
 <head>
     <meta charset="utf-8">
     <title>도서 등록 - BookMarket</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
 </head>
 <body class="d-flex flex-column h-100">
     <?php
@@ -166,7 +166,7 @@
                             <div class="mb-3 row">
                                 <label for="description" class="col-sm-2 col-form-label fw-bold">상세설명</label>
                                 <div class="col-sm-10">
-                                    <textarea id="description" name="description" class="form-control" rows="4" placeholder="도서에 대한 상세 설명을 최소 10자 이상 작성하세요"></textarea>
+                                    <textarea id="description" name="description" class="form-control" rows="4" maxlength="2000" placeholder="도서에 대한 상세 설명을 10자 이상 2,000자 이하로 작성하세요"></textarea>
                                     <div class="form-text text-muted">최소 10자 이상 입력하세요.</div>
                                 </div>
                             </div>

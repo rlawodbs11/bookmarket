@@ -21,14 +21,20 @@
 // 세션 시작 및 DB 연결/CSRF 검증 모듈 로드
 require_once "./dbconn.php";
 
-// [보안 검증: Medium-01] CSRF 토큰 검증 - 타 사이트에서 위조된 도서 삭제 요청 차단
-$token = $_GET["csrf_token"] ?? $_POST["csrf_token"] ?? "";
-if (!verifyCsrfToken($token)) {
-    die("<script>alert('유효하지 않은 요청이거나 보안 토큰(CSRF)이 만료되었습니다.'); location.href='./cart.php';</script>");
+// POST 요청만 허용 (GET 링크를 통한 상태 변경 차단)
+if ($_SERVER["REQUEST_METHOD"] !== "POST") {
+    header("Location: ./cart.php");
+    exit;
 }
 
-// 삭제할 도서코드(id)를 GET 파라미터에서 수신
-$id = isset($_GET["id"]) ? trim($_GET["id"]) : "";
+// [보안 검증: Medium-01] CSRF 토큰 검증 - 타 사이트에서 위조된 도서 삭제 요청 차단
+$token = $_POST["csrf_token"] ?? "";
+if (!verifyCsrfToken($token)) {
+    die("<script>alert('유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.'); location.href='./cart.php';</script>");
+}
+
+// 삭제할 도서코드(id)를 POST 파라미터에서 수신
+$id = isset($_POST["id"]) ? trim($_POST["id"]) : "";
 
 // 도서코드가 비어있지 않고 세션 장바구니 배열 내에 해당 도서코드 키가 존재하면 해당 항목만 제거(unset)
 if (!empty($id) && isset($_SESSION["cartlist"][$id])) {

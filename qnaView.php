@@ -78,19 +78,19 @@ $csrfToken = getCsrfToken();
 <head>
     <meta charset="utf-8">
     <title><?php echo htmlspecialchars($qna['title']); ?> - Q&amp;A - BookMarket</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <style>
         .qna-box {
             background: #ffffff;
-            border-radius: 12px;
-            box-shadow: 0 4px 16px rgba(0,0,0,0.06);
-            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            box-shadow: none;
+            border: 1px solid #DDD7CC;
         }
         .qna-answer-box {
-            background: #f8fafc;
-            border-left: 4px solid #10b981;
-            border-radius: 8px;
+            background: #FAF8F4;
+            border-left: 3px solid #D94E28;
+            border-radius: 12px;
         }
     </style>
 </head>
@@ -266,7 +266,18 @@ $csrfToken = getCsrfToken();
     const csrfToken = '<?php echo htmlspecialchars($csrfToken, ENT_QUOTES); ?>';
     function deleteQnaConfirm(qId) {
         if (confirm('이 문의글을 정말 삭제하시겠습니까?\n삭제된 내용은 복구할 수 없습니다.')) {
-            location.href = './qnaDelete.php?q_id=' + encodeURIComponent(qId) + '&csrf_token=' + encodeURIComponent(csrfToken);
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = './qnaDelete.php';
+            [['q_id', qId], ['csrf_token', csrfToken]].forEach(([k, v]) => {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = k;
+                input.value = v;
+                form.appendChild(input);
+            });
+            document.body.appendChild(form);
+            form.submit();
         }
     }
     </script>

@@ -2,6 +2,8 @@
 /**
  * BookMarket 외부 서비스 연동(Open-Meteo 기상, YES24/OpenLibrary 검색, 입고요청) 모듈
  */
+require_once __DIR__ . '/env.php';
+
 // ============================================================================
 // [외부 연동 공통] HTTP GET cURL 요청 헬퍼
 // ============================================================================
@@ -11,11 +13,11 @@ function fetchExternalHttpGet(string $url, int $timeout = 7): array {
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => true,
-        CURLOPT_SSL_VERIFYPEER => false,
         CURLOPT_CONNECTTIMEOUT => 3,
         CURLOPT_TIMEOUT => $timeout,
         CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) BookMarket/1.0'
     ]);
+    bm_apply_curl_ssl_options($ch);
     $body = curl_exec($ch);
     $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);

@@ -244,15 +244,26 @@ function executeInlineCheckoutConfirm(array $checkoutData, $conn): array {
         }
         mysqli_stmt_close($stmtOrder);
 
+        $stmtBookPrice = mysqli_prepare($conn, "SELECT b_name, b_unitPrice FROM book WHERE b_id = ? LIMIT 1");
         $stmtItem = mysqli_prepare($conn, "INSERT INTO order_item (order_id, b_id, b_name, unit_price, quantity, total_price) VALUES (?, ?, ?, ?, ?, ?)");
         $stmtStock = mysqli_prepare($conn, "UPDATE book SET b_unitsInStock = b_unitsInStock - ? WHERE b_id = ? AND b_unitsInStock >= ?");
-        if (!$stmtItem || !$stmtStock) throw new Exception('주문 상세/재고 쿼리 준비 실패');
+        if (!$stmtBookPrice || !$stmtItem || !$stmtStock) throw new Exception('주문 상세/재고 쿼리 준비 실패');
 
+        $verifiedSubtotal = 0;
+        $verifiedCount = 0;
         foreach ($cartList as $bId => $item) {
             $qty = max(1, (int)($item['quantity'] ?? 1));
-            $uPrice = (int)($item['unitPrice'] ?? 0);
+            mysqli_stmt_bind_param($stmtBookPrice, "s", $bId);
+            mysqli_stmt_execute($stmtBookPrice);
+            $resBk = mysqli_stmt_get_result($stmtBookPrice);
+            $bkRow = $resBk ? mysqli_fetch_assoc($resBk) : null;
+            if (!$bkRow) throw new Exception("도서 [{$bId}] 정보를 찾을 수 없어 주문을 완료할 수 없습니다.");
+
+            $bName = (string)$bkRow['b_name'];
+            $uPrice = (int)$bkRow['b_unitPrice'];
             $subTot = $uPrice * $qty;
-            $bName = (string)($item['name'] ?? '');
+            $verifiedSubtotal += $subTot;
+            $verifiedCount += $qty;
 
             mysqli_stmt_bind_param($stmtItem, "sssiii", $orderId, $bId, $bName, $uPrice, $qty, $subTot);
             if (!mysqli_stmt_execute($stmtItem)) throw new Exception("주문 품목 저장 실패 ({$bName})");
@@ -263,8 +274,19 @@ function executeInlineCheckoutConfirm(array $checkoutData, $conn): array {
                 throw new Exception("도서 [{$bName}]의 재고가 부족하여 주문을 완료할 수 없습니다.");
             }
         }
+        mysqli_stmt_close($stmtBookPrice);
         mysqli_stmt_close($stmtItem);
         mysqli_stmt_close($stmtStock);
+
+        $shipInfo = function_exists('calculateShippingFee') ? calculateShippingFee($conn, $verifiedSubtotal) : ['fee' => 0, 'label' => '무료배송'];
+        $totalPrice = $verifiedSubtotal + (int)$shipInfo['fee'];
+        $totalCount = $verifiedCount;
+        $stmtUpTotal = mysqli_prepare($conn, "UPDATE orders SET total_price = ? WHERE order_id = ?");
+        if ($stmtUpTotal) {
+            mysqli_stmt_bind_param($stmtUpTotal, "is", $totalPrice, $orderId);
+            mysqli_stmt_execute($stmtUpTotal);
+            mysqli_stmt_close($stmtUpTotal);
+        }
         mysqli_commit($conn);
     } catch (Exception $e) {
         mysqli_rollback($conn);
@@ -336,6 +358,9 @@ function handleSmartConciergeAction(string $msg, $conn, string $reqMode, array $
     if (($res = handleExternalBookSearch($msg, $conn)) !== null) return $res;
     if (($res = handleWeatherBookConcierge($msg, $conn)) !== null) return $res;
     if (($res = handleReviewInquiry($msg, $conn)) !== null) return $res;
+    if (($res = handleWishlistConcierge($msg, $conn)) !== null) return $res;
+    if (($res = handleBookCompareConcierge($msg, $conn)) !== null) return $res;
+    if (($res = handleQnaWriteConcierge($msg, $conn)) !== null) return $res;
 
     // ------------------------------------------------------------------------
     // [권한 2-0] 인라인 결제 준비 & 결제 완료 / 원클릭 바로 주문 (__ORDER_NOW__)
@@ -406,9 +431,11 @@ function handleSmartConciergeAction(string $msg, $conn, string $reqMode, array $
             $lines .= ($idx + 1) . ". **[《{$item['name']}》](./book.php?id={$item['id']})**\n"
                     . "   · 수량: **{$item['quantity']}권** | 단가: " . number_format($item['unitPrice']) . "원 | 소계: **" . number_format($item['subtotal']) . "원**\n";
         }
-        $lines .= "\n📦 **총 수량: {$metrics['count']}권** / 💰 **총 결제 예정 금액: " . number_format($metrics['totalPrice']) . "원** *(전 상품 무료배송)*\n\n👉 [🛒 장바구니 이동](./cart.php) [💳 바로 결제 준비](action:prepare_checkout:go)";
+        $shipInfo = function_exists('calculateShippingFee') ? calculateShippingFee($conn, $metrics['totalPrice']) : ['fee' => 0, 'label' => '무료배송'];
+        $grandTotal = $metrics['totalPrice'] + (int)$shipInfo['fee'];
+        $lines .= "\n📦 **총 수량: {$metrics['count']}권** / 💰 **총 결제 예정 금액: " . number_format($grandTotal) . "원** *(배송비: {$shipInfo['label']})*\n\n👉 [🛒 장바구니 이동](./cart.php) [💳 바로 결제 준비](action:prepare_checkout:go)";
         return conciergeReply($lines, 'concierge_cart', '🛒 AI 쇼핑 컨시어지', [
-            'cart_action' => ['type' => 'briefing', 'cart_total_count' => $metrics['count'], 'cart_total_price' => $metrics['totalPrice']]
+            'cart_action' => ['type' => 'briefing', 'cart_total_count' => $metrics['count'], 'cart_total_price' => $grandTotal]
         ]);
     }
 
@@ -887,4 +914,237 @@ function handleReviewInquiry(string $msg, $conn): ?array {
     if ($rank === 1) $lines .= "아직 등록된 리뷰가 없습니다. [📚 도서 목록](./books.php)에서 첫 리뷰를 남겨보세요!";
     return conciergeReply($lines, 'concierge_review', '⭐ AI 리뷰 분석');
 }
+
+// ============================================================================
+// [기능 B-3] 챗봇 ↔ 찜 목록(위시리스트) 연동
+// ============================================================================
+function handleWishlistConcierge(string $msg, $conn): ?array {
+    $msgLower = mb_strtolower($msg);
+    if (!preg_match('/(찜\s*목록|찜한\s*(?:도서|책)|위시리스트|찜\s*(?:해줘|하기|추가|담아|해제|삭제|취소|빼줘)|찜해줘|찜하기)/u', $msgLower)) {
+        return null;
+    }
+
+    $memberId = trim((string)($_SESSION['sessionId'] ?? ''));
+    if ($memberId === '') {
+        return conciergeReply(
+            "🔒 **찜 목록 기능은 로그인 후 이용하실 수 있습니다.**\n\n로그인하시면 관심 도서를 찜 목록에 저장하고 장바구니로 한 번에 옮기실 수 있습니다.\n\n👉 [🔐 로그인하러 가기](./login.php)",
+            'concierge_wishlist', '❤️ AI 위시리스트'
+        );
+    }
+    if (!$conn) return null;
+    if (function_exists('ensureWishlistTable')) ensureWishlistTable($conn);
+
+    // 1) 찜한 책 전체 장바구니 담기
+    if (preg_match('/(장바구니|카트)/u', $msgLower) && preg_match('/(담아|넣어|추가|옮겨)/u', $msgLower)) {
+        $ids = [];
+        if ($stmt = mysqli_prepare($conn, "SELECT b_id FROM wishlist WHERE member_id = ? ORDER BY w_id DESC")) {
+            mysqli_stmt_bind_param($stmt, "s", $memberId);
+            mysqli_stmt_execute($stmt);
+            $res = mysqli_stmt_get_result($stmt);
+            if ($res) {
+                while ($r = mysqli_fetch_assoc($res)) $ids[] = (string)$r['b_id'];
+            }
+            mysqli_stmt_close($stmt);
+        }
+        if (empty($ids)) {
+            return conciergeReply("❤️ 현재 찜한 도서가 없습니다. 마음에 드는 도서를 먼저 찜해 보세요!\n\n👉 [📚 도서 목록 둘러보기](./books.php)", 'concierge_wishlist', '❤️ AI 위시리스트');
+        }
+        return executeSafeAddBundle($ids, $conn);
+    }
+
+    // 2) 찜 목록 조회
+    if (preg_match('/(목록|보여|알려|확인|조회|뭐|몇)/u', $msgLower) && !preg_match('/(해제|삭제|취소|빼줘)/u', $msgLower)) {
+        $rows = [];
+        if ($stmt = mysqli_prepare($conn, "SELECT b.b_id, b.b_name, b.b_author, b.b_unitPrice FROM wishlist w INNER JOIN book b ON w.b_id = b.b_id WHERE w.member_id = ? ORDER BY w.w_id DESC")) {
+            mysqli_stmt_bind_param($stmt, "s", $memberId);
+            mysqli_stmt_execute($stmt);
+            $res = mysqli_stmt_get_result($stmt);
+            if ($res) {
+                while ($r = mysqli_fetch_assoc($res)) $rows[] = $r;
+            }
+            mysqli_stmt_close($stmt);
+        }
+        if (empty($rows)) {
+            return conciergeReply("❤️ **내 찜 목록이 비어 있습니다.**\n\n도서 목록이나 상세 페이지에서 하트(♡)를 누르거나 *\"HTML5 책 찜해줘\"*라고 말씀해 보세요!\n\n👉 [📚 도서 목록](./books.php)", 'concierge_wishlist', '❤️ AI 위시리스트');
+        }
+        $lines = "❤️ **회원님의 찜 목록 (" . count($rows) . "권)**\n\n";
+        $ids = [];
+        foreach ($rows as $idx => $rw) {
+            $ids[] = $rw['b_id'];
+            $lines .= ($idx + 1) . ". **[《{$rw['b_name']}》](./book.php?id={$rw['b_id']})** — {$rw['b_author']} · **" . number_format((int)$rw['b_unitPrice']) . "원**\n";
+        }
+        $bundleCode = implode('_', $ids);
+        $lines .= "\n👉 [🛒 찜한 도서 모두 담기](action:add_bundle:{$bundleCode}) [❤️ 찜 목록 페이지](./wishlist.php)";
+        return conciergeReply($lines, 'concierge_wishlist', '❤️ AI 위시리스트');
+    }
+
+    // 3) 특정 도서 찜하기 / 찜 해제
+    $isRemove = (bool)preg_match('/(해제|삭제|취소|빼줘)/u', $msgLower);
+    $book = preg_match('/(ISBN[A-Za-z0-9]+)/i', $msg, $im)
+        ? fetchBookRowById($conn, strtoupper($im[1]))
+        : findBestBookByNaturalQuery($conn, $msgLower, '/(찜\s*목록|찜한|위시리스트|찜해줘|찜하기|찜|해제|삭제|취소|빼줘|해줘|추가|담아|책|도서)/u')['book'];
+
+    if (!$book) {
+        return conciergeReply("⚠️ 찜 상태를 변경할 도서를 찾지 못했습니다. 도서명이나 도서코드(`ISBN1234`)를 함께 말씀해 주세요!", 'concierge_wishlist', '❤️ AI 위시리스트');
+    }
+
+    if ($isRemove) {
+        if ($del = mysqli_prepare($conn, "DELETE FROM wishlist WHERE member_id = ? AND b_id = ?")) {
+            mysqli_stmt_bind_param($del, "ss", $memberId, $book['b_id']);
+            mysqli_stmt_execute($del);
+            mysqli_stmt_close($del);
+        }
+        return conciergeReply("🤍 **[《{$book['b_name']}》](./book.php?id={$book['b_id']})** 도서를 찜 목록에서 해제했습니다.\n\n👉 [❤️ 찜 목록 보기](./wishlist.php)", 'concierge_wishlist', '❤️ AI 위시리스트');
+    }
+
+    if ($ins = mysqli_prepare($conn, "INSERT IGNORE INTO wishlist (member_id, b_id) VALUES (?, ?)")) {
+        mysqli_stmt_bind_param($ins, "ss", $memberId, $book['b_id']);
+        mysqli_stmt_execute($ins);
+        mysqli_stmt_close($ins);
+    }
+    return conciergeReply("❤️ **[《{$book['b_name']}》](./book.php?id={$book['b_id']})** 도서를 찜 목록에 담았습니다!\n\n👉 [❤️ 찜 목록 보기](./wishlist.php) [🛒 장바구니 담기](action:add_cart:{$book['b_id']})", 'concierge_wishlist', '❤️ AI 위시리스트');
+}
+
+// ============================================================================
+// [기능 B-4] 도서 2권 나란히 비교 분석 (A vs B)
+// ============================================================================
+function handleBookCompareConcierge(string $msg, $conn): ?array {
+    $msgLower = mb_strtolower($msg);
+    if (!preg_match('/(비교|\bvs\b|차이점|차이\s*알려|뭐가\s*더\s*좋|어느\s*게\s*더)/iu', $msgLower)) {
+        return null;
+    }
+    if (!$conn) return null;
+
+    $books = [];
+    if (preg_match_all('/(ISBN[A-Za-z0-9]+)/i', $msg, $im) && count($im[1]) >= 2) {
+        foreach (array_slice(array_unique($im[1]), 0, 2) as $code) {
+            $row = fetchBookRowById($conn, strtoupper($code));
+            if ($row) $books[] = $row;
+        }
+    } else {
+        $cleaned = preg_replace('/(비교해줘|비교해|비교|차이점|차이\s*알려줘|차이|뭐가\s*더\s*좋아|어느\s*게\s*더|둘\s*중|알려줘)/u', '', $msg);
+        $parts = preg_split('/(?:\bvs\b|이랑|하고|대비|,|와|과|랑)/iu', (string)$cleaned, 2);
+        if (is_array($parts) && count($parts) >= 2) {
+            $m1 = findBestBookByNaturalQuery($conn, mb_strtolower(trim($parts[0])), '/(책|도서)/u');
+            $m2 = findBestBookByNaturalQuery($conn, mb_strtolower(trim($parts[1])), '/(책|도서)/u');
+            if (!empty($m1['book']) && !empty($m2['book']) && $m1['book']['b_id'] !== $m2['book']['b_id']) {
+                $books = [$m1['book'], $m2['book']];
+            }
+        }
+    }
+
+    if (count($books) < 2) {
+        return conciergeReply("⚠️ 비교할 **서로 다른 도서 2권**의 제목이나 도서코드를 말씀해 주세요.\n*(예: `HTML5 웹 프로그래밍이랑 혼자 공부하는 자바스크립트 비교해줘`)*", 'concierge_compare', '⚖️ AI 도서 비교');
+    }
+
+    $statsList = [];
+    foreach ($books as $bk) {
+        $avg = 0.0; $cnt = 0;
+        if ($stmt = mysqli_prepare($conn, "SELECT ROUND(AVG(rating), 1) AS avg_r, COUNT(*) AS cnt FROM book_review WHERE b_id = ?")) {
+            mysqli_stmt_bind_param($stmt, "s", $bk['b_id']);
+            mysqli_stmt_execute($stmt);
+            $res = mysqli_stmt_get_result($stmt);
+            if ($res && $row = mysqli_fetch_assoc($res)) {
+                $avg = (float)($row['avg_r'] ?? 0);
+                $cnt = (int)($row['cnt'] ?? 0);
+            }
+            mysqli_stmt_close($stmt);
+        }
+        $statsList[] = ['avg' => $avg, 'cnt' => $cnt];
+    }
+
+    $b1 = $books[0]; $b2 = $books[1];
+    $s1 = $statsList[0]; $s2 = $statsList[1];
+    $pDiff = abs((int)$b1['b_unitPrice'] - (int)$b2['b_unitPrice']);
+    $cheaper = ((int)$b1['b_unitPrice'] <= (int)$b2['b_unitPrice']) ? $b1['b_name'] : $b2['b_name'];
+
+    $richHtml = "<div class=\"bm-concierge-card\">"
+        . "<div class=\"bm-concierge-card-hdr\"><strong>⚖️ 도서 2권 비교 분석</strong><span class=\"badge bg-dark\">1:1 비교</span></div>"
+        . renderBookCardRow($b1, ['tip' => "분야: {$b1['b_category']} · 재고 " . (int)$b1['b_unitsInStock'] . "권 · ★" . number_format($s1['avg'], 1) . " ({$s1['cnt']}건)"])
+        . renderBookCardRow($b2, ['tip' => "분야: {$b2['b_category']} · 재고 " . (int)$b2['b_unitsInStock'] . "권 · ★" . number_format($s2['avg'], 1) . " ({$s2['cnt']}건)"])
+        . "<div class=\"bm-concierge-card-ftr\"><div><span>가격 차이</span><strong>" . number_format($pDiff) . "원 (" . escHtml((string)$cheaper) . " 쪽이 더 저렴)</strong></div></div>"
+        . "</div>";
+
+    $reply = "⚖️ **《{$b1['b_name']}》 vs 《{$b2['b_name']}》 비교 분석**\n\n"
+        . "1. **[《{$b1['b_name']}》](./book.php?id={$b1['b_id']})** ({$b1['b_author']})\n"
+        . "   · 가격: **" . number_format((int)$b1['b_unitPrice']) . "원** | 재고: {$b1['b_unitsInStock']}권 | 평점: **★" . number_format($s1['avg'], 1) . "** ({$s1['cnt']}건)\n"
+        . "2. **[《{$b2['b_name']}》](./book.php?id={$b2['b_id']})** ({$b2['b_author']})\n"
+        . "   · 가격: **" . number_format((int)$b2['b_unitPrice']) . "원** | 재고: {$b2['b_unitsInStock']}권 | 평점: **★" . number_format($s2['avg'], 1) . "** ({$s2['cnt']}건)\n\n"
+        . "💡 **요약**: 가격 부담을 줄이려면 **《{$cheaper}》** 쪽이 **" . number_format($pDiff) . "원** 더 경제적입니다.\n\n"
+        . "[🛒 {$b1['b_name']} 담기](action:add_cart:{$b1['b_id']}) [🛒 {$b2['b_name']} 담기](action:add_cart:{$b2['b_id']})";
+
+    return conciergeReply($reply, 'concierge_compare', '⚖️ AI 도서 비교', ['rich_html' => $richHtml]);
+}
+
+// ============================================================================
+// [기능 B-5] 챗봇으로 1:1 Q&A 문의 바로 접수
+// ============================================================================
+function handleQnaWriteConcierge(string $msg, $conn): ?array {
+    $msgLower = mb_strtolower($msg);
+    $hasQnaTarget = (bool)preg_match('/(q&a|qna|1:1\s*문의|문의글?|문의)/iu', $msgLower);
+    $hasWriteVerb = (bool)preg_match('/(남겨|등록|작성|접수|올려|써줘)/u', $msgLower);
+    $isAdminOrStatus = (bool)preg_match('/(답변|응답|현황|미답변|답변\s*대기|조회|확인)/u', $msgLower);
+    if (!$hasQnaTarget || !$hasWriteVerb || $isAdminOrStatus) {
+        return null;
+    }
+
+    $memberId = trim((string)($_SESSION['sessionId'] ?? ''));
+    if ($memberId === '') {
+        return conciergeReply(
+            "🔒 **Q&A 문의 등록은 로그인 후 이용하실 수 있습니다.**\n\n👉 [🔐 로그인하러 가기](./login.php)",
+            'concierge_qna', '💬 AI Q&A 접수'
+        );
+    }
+    if (!$conn) return null;
+
+    $isSecret = preg_match('/비밀/u', $msgLower) ? 'Y' : 'N';
+    $content = '';
+    if (preg_match('/[\'\"“‘](.+?)[\'\"”’]/su', $msg, $qm)) {
+        $content = trim($qm[1]);
+    } else {
+        $content = trim((string)preg_replace('/(q&a|qna|1:1\s*문의|문의글?|비밀글로|비밀글|남겨줘|남겨|등록해줘|등록|작성해줘|작성|접수해줘|접수|올려줘|써줘|으로|로)/iu', '', $msg));
+        $content = trim((string)preg_replace('/\s+/u', ' ', $content));
+    }
+    $content = mb_substr($content, 0, 1000, 'UTF-8');
+
+    if (mb_strlen($content, 'UTF-8') < 4) {
+        return conciergeReply("⚠️ 접수할 문의 내용을 4자 이상 입력해 주세요.\n*(예: `Q&A 비밀글로 '이번 주 토요일 수령 가능한가요?' 남겨줘`)*", 'concierge_qna', '💬 AI Q&A 접수');
+    }
+
+    $title = mb_strlen($content, 'UTF-8') > 40 ? mb_substr($content, 0, 40, 'UTF-8') . '...' : $content;
+    $memberName = trim((string)($_SESSION['sessionName'] ?? $memberId));
+    $registDay = date('Y-m-d H:i');
+    $ip = function_exists('bm_get_client_ip') ? bm_get_client_ip() : ($_SERVER['REMOTE_ADDR'] ?? '');
+
+    $bId = null;
+    $bName = null;
+    if (preg_match('/(ISBN[A-Za-z0-9]+)/i', $msg, $im)) {
+        $bk = fetchBookRowById($conn, strtoupper($im[1]));
+        if ($bk) { $bId = $bk['b_id']; $bName = $bk['b_name']; }
+    }
+
+    $ins = mysqli_prepare($conn, "INSERT INTO qna (b_id, b_name, id, name, title, content, is_secret, status, regist_day, ip) VALUES (?, ?, ?, ?, ?, ?, ?, '대기중', ?, ?)");
+    $newQid = 0;
+    if ($ins) {
+        mysqli_stmt_bind_param($ins, "sssssssss", $bId, $bName, $memberId, $memberName, $title, $content, $isSecret, $registDay, $ip);
+        mysqli_stmt_execute($ins);
+        $newQid = (int)mysqli_insert_id($conn);
+        mysqli_stmt_close($ins);
+    }
+
+    if ($newQid <= 0) {
+        return conciergeReply("⚠️ 문의 등록 중 오류가 발생했습니다. [Q&A 작성 페이지](./qnaWrite.php)에서 다시 시도해 주세요.", 'concierge_qna', '💬 AI Q&A 접수');
+    }
+
+    $secLabel = ($isSecret === 'Y') ? '🔒 비밀글' : '🌐 공개글';
+    return conciergeReply(
+        "✅ **Q&A 문의가 정상적으로 접수되었습니다!**\n\n"
+        . "- 접수 번호: **#{$newQid}** ({$secLabel})\n"
+        . "- 제목: **{$title}**\n\n"
+        . "👉 [📋 등록된 문의 확인](./qnaView.php?id={$newQid}) [💬 Q&A 게시판](./qnaList.php)",
+        'concierge_qna', '💬 AI Q&A 접수',
+        ['qna_created' => ['q_id' => $newQid, 'is_secret' => $isSecret]]
+    );
+}
+
 

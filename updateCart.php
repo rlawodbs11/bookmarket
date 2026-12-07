@@ -27,27 +27,61 @@
 // 세션 시작 및 DB/보안 모듈 로드
 require_once "./dbconn.php";
 
-// [보안 검증: Medium-01] CSRF 토큰 검증
-$token = $_POST["csrf_token"] ?? $_REQUEST["csrf_token"] ?? "";
-if (!verifyCsrfToken($token)) {
-    if (isset($_REQUEST["format"]) && $_REQUEST["format"] === "json") {
+$isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
+          || (isset($_REQUEST['format']) && $_REQUEST['format'] === 'json');
+
+// POST 요청만 허용
+if ($_SERVER["REQUEST_METHOD"] !== "POST") {
+    if ($isAjax) {
+        http_response_code(405);
         header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(["success" => false, "message" => "보안 토큰(CSRF) 검증에 실패했습니다."]);
+        echo json_encode(["success" => false, "message" => "허용되지 않은 요청 방식입니다."], JSON_UNESCAPED_UNICODE);
         exit;
     }
-    die("<script>alert('보안 토큰(CSRF) 검증에 실패했습니다.'); location.href='./cart.php';</script>");
+    header("Location: ./cart.php");
+    exit;
+}
+
+// [보안 검증: Medium-01] CSRF 토큰 검증
+$token = $_POST["csrf_token"] ?? "";
+if (!verifyCsrfToken($token)) {
+    if ($isAjax) {
+        http_response_code(403);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(["success" => false, "message" => "유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요."], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    die("<script>alert('유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.'); location.href='./cart.php';</script>");
 }
 
 if (!isset($_SESSION["cartlist"]) || !is_array($_SESSION["cartlist"])) {
     $_SESSION["cartlist"] = [];
 }
 
-// 요청 파라미터 수신
-$action = $_REQUEST["action"] ?? "update";
-$redirect = $_REQUEST["redirect"] ?? "";
-$id = isset($_REQUEST["id"]) ? trim($_REQUEST["id"]) : "";
-$quantity = isset($_REQUEST["quantity"]) ? (int)$_REQUEST["quantity"] : 1;
+// DB 실시간 재고 상한 조회 헬퍼
+$getBookMaxQty = function (string $bookId) use ($conn): int {
+    if (!$conn || $bookId === "") return 999;
+    $stmt = mysqli_prepare($conn, "SELECT b_unitsInStock FROM book WHERE b_id = ? LIMIT 1");
+    if (!$stmt) return 999;
+    mysqli_stmt_bind_param($stmt, "s", $bookId);
+    mysqli_stmt_execute($stmt);
+    $res = mysqli_stmt_get_result($stmt);
+    $stock = 999;
+    if ($res && $row = mysqli_fetch_assoc($res)) {
+        $s = (int)$row["b_unitsInStock"];
+        $stock = ($s > 0) ? min(999, $s) : 1;
+    }
+    mysqli_stmt_close($stmt);
+    return $stock;
+};
+
+// 요청 파라미터 수신 (POST 전용)
+$action = $_POST["action"] ?? "update";
+$redirect = $_POST["redirect"] ?? "";
+$id = isset($_POST["id"]) ? trim($_POST["id"]) : "";
+$quantity = isset($_POST["quantity"]) ? (int)$_POST["quantity"] : 1;
 $quantities = $_POST["quantities"] ?? []; // 일괄 동기화용 배열 [ 'ISBN1234' => 3, ... ]
+$clamped = false;
 
 // ----------------------------------------------------------------------------
 // [1] 다중 수량 일괄 동기화 (Batch Update) - [주문하기] 클릭 시 실행
@@ -56,7 +90,9 @@ if (!empty($quantities) && is_array($quantities)) {
     foreach ($quantities as $bId => $qty) {
         $safeBId = trim($bId);
         if (isset($_SESSION["cartlist"][$safeBId])) {
-            $normalizedQty = max(1, min(999, (int)$qty));
+            $maxAllowed = $getBookMaxQty($safeBId);
+            $normalizedQty = max(1, min($maxAllowed, (int)$qty));
+            if ($normalizedQty < (int)$qty) $clamped = true;
             $_SESSION["cartlist"][$safeBId]["quantity"] = $normalizedQty;
         }
     }
@@ -66,20 +102,23 @@ if (!empty($quantities) && is_array($quantities)) {
 // [2] 단일 도서 수량 변경 (+, -, update)
 // ----------------------------------------------------------------------------
 if (!empty($id) && isset($_SESSION["cartlist"][$id])) {
+    $maxAllowed = $getBookMaxQty($id);
     if ($action === "plus") {
-        $_SESSION["cartlist"][$id]["quantity"] = min(999, (int)$_SESSION["cartlist"][$id]["quantity"] + 1);
+        $nextQty = (int)$_SESSION["cartlist"][$id]["quantity"] + 1;
+        if ($nextQty > $maxAllowed) $clamped = true;
+        $_SESSION["cartlist"][$id]["quantity"] = min($maxAllowed, $nextQty);
     } elseif ($action === "minus") {
         $_SESSION["cartlist"][$id]["quantity"] = max(1, (int)$_SESSION["cartlist"][$id]["quantity"] - 1);
     } elseif ($action === "update") {
-        $_SESSION["cartlist"][$id]["quantity"] = max(1, min(999, $quantity));
+        $norm = max(1, min($maxAllowed, $quantity));
+        if ($norm < $quantity) $clamped = true;
+        $_SESSION["cartlist"][$id]["quantity"] = $norm;
     }
 }
 
 // ----------------------------------------------------------------------------
 // [3] 비동기 AJAX 요청 처리 (JSON 응답)
 // ----------------------------------------------------------------------------
-$isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
-          || (isset($_REQUEST['format']) && $_REQUEST['format'] === 'json');
 
 if ($isAjax) {
     header('Content-Type: application/json; charset=utf-8');
@@ -103,7 +142,8 @@ if ($isAjax) {
         "subTotalFormatted" => number_format($itemSubTotal) . "원",
         "totalSum" => $totalSum,
         "totalSumFormatted" => number_format($totalSum) . "원",
-        "totalCount" => $totalCount
+        "totalCount" => $totalCount,
+        "clamped" => $clamped
     ], JSON_UNESCAPED_UNICODE);
     exit;
 }

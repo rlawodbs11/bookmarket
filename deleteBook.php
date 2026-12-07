@@ -21,10 +21,7 @@
  *         따라서 `verifyCsrfToken()`으로 관리자 본인이 직접 누른 요청인지 반드시 검증합니다.
  * ============================================================================
  */
-// 세션 시작 및 관리자(admin) 권한 검증
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+require_once "./model.php";
 if (!isset($_SESSION["sessionId"]) || $_SESSION["sessionId"] !== "admin") {
     echo "<script>
         alert('도서 삭제 권한이 없습니다. 관리자로 로그인해주세요.');
@@ -32,19 +29,18 @@ if (!isset($_SESSION["sessionId"]) || $_SESSION["sessionId"] !== "admin") {
     </script>";
     exit;
 }
-require "./model.php";
 
-// URL 파라미터로 전달된 CSRF 토큰 검증 (위조된 삭제 요청 차단)
-if (!verifyCsrfToken($_GET["token"] ?? "")) {
+// POST 요청 및 CSRF 토큰 검증 (위조된 삭제 요청 차단)
+if ($_SERVER["REQUEST_METHOD"] !== "POST" || !verifyCsrfToken($_POST["csrf_token"] ?? $_POST["token"] ?? "")) {
     echo "<script>
-        alert('잘못된 요청입니다(CSRF 토큰 오류).');
+        alert('유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.');
         location.href = './editBook.php';
     </script>";
     exit;
 }
 
 // 삭제할 도서코드(id) 수신
-$id = isset($_GET["id"]) ? trim($_GET["id"]) : "";
+$id = isset($_POST["id"]) ? trim($_POST["id"]) : "";
 
 // 도서코드가 비어있으면 편집 목록 페이지로 이동
 if (empty($id)) {

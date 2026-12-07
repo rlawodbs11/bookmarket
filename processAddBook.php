@@ -48,7 +48,7 @@ if ($_SERVER["REQUEST_METHOD"] !== "POST") {
 // CSRF 토큰 검증: 세션에 저장된 토큰과 폼에서 넘어온 토큰이 일치하는지 hash_equals()로 비교
 if (!verifyCsrfToken($_POST["csrf_token"] ?? "")) {
     echo "<script>
-        alert('잘못된 요청입니다(CSRF 토큰 오류).');
+        alert('유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.');
         history.back();
     </script>";
     exit;
@@ -116,10 +116,11 @@ if (!ctype_digit($unitsInStockRaw) || (int)$unitsInStockRaw < 0) {
 }
 $unitsInStock = (int)$unitsInStockRaw;
 
-// 6. 상세설명 길이 검사 (최소 10자 이상)
-if (mb_strlen($description, 'utf-8') < 10) {
+// 6. 상세설명 길이 검사 (10자 이상 2,000자 이하)
+$descLen = mb_strlen($description, 'utf-8');
+if ($descLen < 10 || $descLen > 2000) {
     echo "<script>
-        alert('[상세설명 오류]\\n상세설명은 최소 10자 이상 입력해야 합니다.');
+        alert('[상세설명 오류]\\n상세설명은 10자 이상 2,000자 이하로 입력해야 합니다.');
         history.back();
     </script>";
     exit;
@@ -171,6 +172,13 @@ if (isset($_FILES["bookImage"]) && $_FILES["bookImage"]["error"] !== UPLOAD_ERR_
 
 // 외부 링크 URL에 javascript: 등 악성 스킴이 들어가지 못하도록 http:// 또는 https:// 프로토콜만 허용
 $safeLink = sanitizeHttpUrl($link);
+if ($link !== "" && $safeLink === "") {
+    echo "<script>
+        alert('[외부 링크 오류]\\n외부 구매 링크는 http:// 또는 https:// 주소만 입력할 수 있습니다.');
+        history.back();
+    </script>";
+    exit;
+}
 
 // DB에 저장할 신규 도서 연관 배열 구성
 $newBook = [

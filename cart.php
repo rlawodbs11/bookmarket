@@ -9,13 +9,18 @@ require_once "./siteSettings.php";
 $csrfToken = getCsrfToken();
 
 $cartList = isset($_SESSION["cartlist"]) && is_array($_SESSION["cartlist"]) ? $_SESSION["cartlist"] : [];
+$shipFeeBase = max(0, (int)getSiteSetting($conn ?? null, 'shipping_fee', '0'));
+$freeMinBase = max(0, (int)getSiteSetting($conn ?? null, 'free_shipping_min', '0'));
+$policyDesc = ($shipFeeBase <= 0)
+    ? '전 상품 무료배송으로 발송됩니다.'
+    : (number_format($freeMinBase) . '원 이상 무료배송 (미만 시 ' . number_format($shipFeeBase) . '원)');
 ?>
 <!doctype html>
 <html class="h-100">
 <head>
     <meta charset="utf-8">
     <title>장바구니 — BookMarket</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <style>
         .qty-input::-webkit-inner-spin-button,
@@ -105,9 +110,9 @@ $cartList = isset($_SESSION["cartlist"]) && is_array($_SESSION["cartlist"]) ? $_
                                                 <button type="button" onclick="modifyQty('<?php echo htmlspecialchars($id, ENT_QUOTES); ?>', 1)" title="1권 증가">+</button>
                                             </div>
                                             <button type="button" class="btn btn-outline-secondary btn-sm py-1 px-2" style="font-size: 0.78rem;" onclick="submitSingleUpdate('<?php echo htmlspecialchars($id, ENT_QUOTES); ?>')">변경</button>
-                                            <a href="./removeCart.php?id=<?php echo urlencode($item["id"]); ?>&csrf_token=<?php echo urlencode($csrfToken); ?>"
-                                               class="small text-muted text-decoration-underline ms-2"
-                                               onclick="return confirm('\'<?php echo htmlspecialchars($item["name"], ENT_QUOTES); ?>\' 도서를 장바구니에서 삭제하시겠습니까?');">삭제</a>
+                                            <button type="button"
+                                                    class="btn btn-link p-0 small text-muted text-decoration-underline ms-2 align-baseline"
+                                                    onclick="submitCartPostAction('./removeCart.php', { id: '<?php echo htmlspecialchars($item["id"], ENT_QUOTES); ?>' }, '\'<?php echo htmlspecialchars($item["name"], ENT_QUOTES); ?>\' 도서를 장바구니에서 삭제하시겠습니까?')">삭제</button>
                                         </div>
                                     </div>
 
@@ -117,6 +122,125 @@ $cartList = isset($_SESSION["cartlist"]) && is_array($_SESSION["cartlist"]) ? $_
                                     </div>
                                 </article>
                             <?php endforeach; ?>
+
+                            <!-- 담긴 도서 목록 하단: 세션 · 쿠키 상태 정보 카드 (보안 마스킹 적용) -->
+                            <?php
+                                $rawSid = session_id();
+                                $maskedSid = ($rawSid !== '') ? (substr($rawSid, 0, 6) . '••••••••') : '미발급';
+                                $loginSessionDisplay = !empty($_SESSION['sessionId']) ? (string)$_SESSION['sessionId'] : '비회원 (Guest)';
+                                $sessionUserName = !empty($_SESSION['sessionName']) ? (string)$_SESSION['sessionName'] : '-';
+                                $roleLabel = empty($_SESSION['sessionId'])
+                                    ? '비회원 (Guest)'
+                                    : (($_SESSION['sessionId'] === 'admin') ? '관리자 (ADMIN)' : '일반 회원');
+
+                                $cookieParams = session_get_cookie_params();
+                                $httpOnlyFlag = !empty($cookieParams['httponly']) ? 'ON' : 'OFF';
+                                $sameSiteFlag = !empty($cookieParams['samesite']) ? (string)$cookieParams['samesite'] : 'Lax';
+                                $cookiePath = !empty($cookieParams['path']) ? (string)$cookieParams['path'] : '/';
+                                $strictModeFlag = ini_get('session.use_strict_mode') ? 'ON' : 'OFF';
+                                $onlyCookiesFlag = ini_get('session.use_only_cookies') ? 'ON' : 'OFF';
+                                $gcMaxLifetime = max(0, (int)ini_get('session.gc_maxlifetime'));
+                                $gcMinutes = (int)round($gcMaxLifetime / 60);
+
+                                $csrfStatus = !empty($_SESSION['csrf_token'])
+                                    ? ('발급됨 (' . strlen((string)$_SESSION['csrf_token']) . '자 · 원문 숨김)')
+                                    : '미발급';
+                                $shippingSessionInfo = (!empty($_SESSION['shipping']) && !empty($_SESSION['shipping']['name']))
+                                    ? ('저장됨 (수령인: ' . (string)$_SESSION['shipping']['name'] . ')')
+                                    : '미입력 (주문 단계에서 저장)';
+                                $sessionKeys = array_keys($_SESSION);
+
+                                $cartSessionBadges = [];
+                                foreach ($cartList as $cId => $cItem) {
+                                    $cartSessionBadges[] = (string)$cId . ' × ' . max(1, (int)($cItem['quantity'] ?? 1)) . '권';
+                                }
+                                $sessCookiePresent = isset($_COOKIE[session_name()]);
+                                $recentCookieRaw = (string)($_COOKIE['bm_recent_books'] ?? '');
+                                $recentCookieList = array_values(array_filter(array_map('trim', explode(',', $recentCookieRaw)), function ($v) {
+                                    return (bool)preg_match('/^[a-zA-Z0-9_\-]+$/', $v);
+                                }));
+                                if (empty($recentCookieList) && !empty($_SESSION['recent_books']) && is_array($_SESSION['recent_books'])) {
+                                    $recentCookieList = array_slice($_SESSION['recent_books'], 0, 5);
+                                }
+                                $recentCookieDisplay = !empty($recentCookieList) ? implode(', ', $recentCookieList) : '기록 없음';
+                            ?>
+                            <section class="card p-4 mt-4 bm-frosted-bar">
+                                <div class="d-flex justify-content-between align-items-center pb-2 mb-3 bm-hairline-bottom flex-wrap gap-2">
+                                    <div>
+                                        <p class="bm-eyebrow mb-1">SESSION &amp; COOKIE</p>
+                                        <h5 class="bm-serif fw-bold mb-0">세션 &middot; 쿠키 정보</h5>
+                                    </div>
+                                    <span class="badge bg-light text-secondary border">보안 마스킹 적용</span>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle mb-0 small">
+                                        <tbody>
+                                            <tr>
+                                                <th class="text-muted fw-semibold py-2" style="width: 36%;">세션 ID (<code>session_id</code>)</th>
+                                                <td class="py-2 font-monospace">
+                                                    <?php echo htmlspecialchars($maskedSid, ENT_QUOTES, 'UTF-8'); ?>
+                                                    <span class="badge bg-light text-secondary border ms-1">HttpOnly: <?php echo $httpOnlyFlag; ?></span>
+                                                    <span class="badge bg-light text-secondary border ms-1">SameSite: <?php echo htmlspecialchars($sameSiteFlag, ENT_QUOTES, 'UTF-8'); ?></span>
+                                                    <span class="badge bg-light text-secondary border ms-1">StrictMode: <?php echo $strictModeFlag; ?></span>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <th class="text-muted fw-semibold py-2">로그인 / 권한 (<code>$_SESSION['sessionId']</code>)</th>
+                                                <td class="py-2">
+                                                    <span class="fw-medium"><?php echo htmlspecialchars($loginSessionDisplay, ENT_QUOTES, 'UTF-8'); ?></span>
+                                                    <?php if ($sessionUserName !== '-'): ?>
+                                                        <span class="text-muted">(<?php echo htmlspecialchars($sessionUserName, ENT_QUOTES, 'UTF-8'); ?>)</span>
+                                                    <?php endif; ?>
+                                                    <span class="badge bg-light text-dark border ms-1"><?php echo htmlspecialchars($roleLabel, ENT_QUOTES, 'UTF-8'); ?></span>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <th class="text-muted fw-semibold py-2">장바구니 세션 (<code>$_SESSION['cartlist']</code>)</th>
+                                                <td class="py-2">
+                                                    <span class="fw-semibold me-1"><?php echo count($cartList); ?>종 / 총 <?php echo $totalCount; ?>권</span>
+                                                    <?php foreach ($cartSessionBadges as $badgeText): ?>
+                                                        <span class="badge bg-light text-dark border me-1 font-monospace"><?php echo htmlspecialchars($badgeText, ENT_QUOTES, 'UTF-8'); ?></span>
+                                                    <?php endforeach; ?>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <th class="text-muted fw-semibold py-2">배송지 임시 세션 (<code>$_SESSION['shipping']</code>)</th>
+                                                <td class="py-2"><?php echo htmlspecialchars($shippingSessionInfo, ENT_QUOTES, 'UTF-8'); ?></td>
+                                            </tr>
+                                            <tr>
+                                                <th class="text-muted fw-semibold py-2">CSRF 보안 토큰 (<code>$_SESSION['csrf_token']</code>)</th>
+                                                <td class="py-2"><?php echo htmlspecialchars($csrfStatus, ENT_QUOTES, 'UTF-8'); ?></td>
+                                            </tr>
+                                            <tr>
+                                                <th class="text-muted fw-semibold py-2">세션 수명 &middot; 쿠키 설정 (<code>gc_maxlifetime</code>)</th>
+                                                <td class="py-2">
+                                                    <?php echo number_format($gcMaxLifetime); ?>초 (약 <?php echo $gcMinutes; ?>분)
+                                                    &middot; path: <code><?php echo htmlspecialchars($cookiePath, ENT_QUOTES, 'UTF-8'); ?></code>
+                                                    &middot; only_cookies: <code><?php echo $onlyCookiesFlag; ?></code>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <th class="text-muted fw-semibold py-2">활성 세션 키 (<code>array_keys($_SESSION)</code>)</th>
+                                                <td class="py-2">
+                                                    <?php foreach ($sessionKeys as $sKey): ?>
+                                                        <span class="badge bg-light text-secondary border me-1 font-monospace"><?php echo htmlspecialchars((string)$sKey, ENT_QUOTES, 'UTF-8'); ?></span>
+                                                    <?php endforeach; ?>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <th class="text-muted fw-semibold py-2">최근 본 도서 쿠키 (<code>bm_recent_books</code>)</th>
+                                                <td class="py-2 font-monospace"><?php echo htmlspecialchars($recentCookieDisplay, ENT_QUOTES, 'UTF-8'); ?></td>
+                                            </tr>
+                                            <tr>
+                                                <th class="text-muted fw-semibold py-2 border-bottom-0">세션 쿠키 (<code><?php echo htmlspecialchars(session_name(), ENT_QUOTES, 'UTF-8'); ?></code>)</th>
+                                                <td class="py-2 border-bottom-0">
+                                                    <?php echo $sessCookiePresent ? '적용됨 (HttpOnly &middot; JS 접근 차단)' : '신규 발급'; ?>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </section>
                         </section>
 
                         <!-- 우측 35%: 인쇄 영수증형 주문 요약 패널 -->
@@ -128,15 +252,18 @@ $cartList = isset($_SESSION["cartlist"]) && is_array($_SESSION["cartlist"]) ? $_
                                 <span class="text-muted">총 주문 수량</span>
                                 <strong id="cart-total-count" class="tabular-nums"><?php echo $totalCount; ?>권</strong>
                             </div>
-                            <?php $shipInfo = calculateShippingFee($conn ?? null, $totalSum); ?>
+                            <?php
+                                $shipInfo = calculateShippingFee($conn ?? null, $totalSum);
+                                $finalTotal = $totalSum + (int)$shipInfo['fee'];
+                            ?>
                             <div class="bm-cart-receipt-row">
                                 <span class="text-muted">배송비</span>
-                                <span class="fw-medium"><?php echo htmlspecialchars($shipInfo['label']); ?></span>
+                                <span id="cart-shipping-label" class="fw-medium"><?php echo htmlspecialchars($shipInfo['label']); ?></span>
                             </div>
                             <div class="d-flex justify-content-between align-items-baseline py-3 mb-3">
                                 <span class="fw-bold">총 결제 예정 금액</span>
                                 <strong class="fs-4 bm-serif tabular-nums" style="color: #D94E28;">
-                                    <span id="cart-total-sum"><?php echo number_format($totalSum); ?></span>원
+                                    <span id="cart-total-sum"><?php echo number_format($finalTotal); ?></span>원
                                 </strong>
                             </div>
 
@@ -150,9 +277,9 @@ $cartList = isset($_SESSION["cartlist"]) && is_array($_SESSION["cartlist"]) ? $_
                             </div>
 
                             <div class="mt-3 pt-3 bm-hairline-top text-center">
-                                <a href="./deleteCart.php?csrf_token=<?php echo urlencode($csrfToken); ?>"
-                                   class="small text-muted text-decoration-underline"
-                                   onclick="return confirm('장바구니의 모든 도서를 비우시겠습니까?');">장바구니 전체 비우기</a>
+                                <button type="button"
+                                        class="btn btn-link p-0 small text-muted text-decoration-underline"
+                                        onclick="submitCartPostAction('./deleteCart.php', {}, '장바구니의 모든 도서를 비우시겠습니까?')">장바구니 전체 비우기</button>
                             </div>
                         </aside>
                     </div>
@@ -162,6 +289,29 @@ $cartList = isset($_SESSION["cartlist"]) && is_array($_SESSION["cartlist"]) ? $_
     </main>
 
     <script>
+        function submitCartPostAction(actionUrl, params, confirmMsg) {
+            if (confirmMsg && !confirm(confirmMsg)) return;
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = actionUrl;
+            const csrfInput = document.createElement('input');
+            csrfInput.type = 'hidden';
+            csrfInput.name = 'csrf_token';
+            csrfInput.value = '<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, "UTF-8"); ?>';
+            form.appendChild(csrfInput);
+            if (params) {
+                Object.keys(params).forEach(key => {
+                    const input = document.createElement('input');
+                    input.type = 'hidden';
+                    input.name = key;
+                    input.value = params[key];
+                    form.appendChild(input);
+                });
+            }
+            document.body.appendChild(form);
+            form.submit();
+        }
+
         function modifyQty(bookId, delta) {
             const input = document.getElementById('qty-input-' + bookId);
             if (!input) return;
@@ -215,8 +365,19 @@ $cartList = isset($_SESSION["cartlist"]) && is_array($_SESSION["cartlist"]) ? $_
                 }
             });
 
+            const BM_SHIPPING_FEE = <?php echo (int)($shipFeeBase ?? 0); ?>;
+            const BM_FREE_SHIPPING_MIN = <?php echo (int)($freeMinBase ?? 0); ?>;
+            const shippingFree = (BM_SHIPPING_FEE <= 0 || (BM_FREE_SHIPPING_MIN > 0 && grandTotal >= BM_FREE_SHIPPING_MIN));
+            const shippingFee = shippingFree ? 0 : BM_SHIPPING_FEE;
+            const shippingEl = document.getElementById('cart-shipping-label');
+            if (shippingEl) {
+                shippingEl.textContent = shippingFree
+                    ? '무료배송'
+                    : (BM_SHIPPING_FEE.toLocaleString() + '원' + (BM_FREE_SHIPPING_MIN > 0 ? ' (' + BM_FREE_SHIPPING_MIN.toLocaleString() + '원 이상 무료)' : ''));
+            }
+
             const totalSumEl = document.getElementById('cart-total-sum');
-            if (totalSumEl) totalSumEl.textContent = grandTotal.toLocaleString();
+            if (totalSumEl) totalSumEl.textContent = (grandTotal + shippingFee).toLocaleString();
             const totalCountEl = document.getElementById('cart-total-count');
             if (totalCountEl) totalCountEl.textContent = totalCount + '권';
         }

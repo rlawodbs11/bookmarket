@@ -112,12 +112,15 @@ renderAdminHeader(
                             <td class="tabular-nums text-muted" style="font-size: 0.82rem;"><?php echo htmlspecialchars($row['regist_day']); ?></td>
                             <td class="text-end">
                                 <?php if ($row['id'] !== 'admin'): ?>
-                                    <a href="adminDeleteMember.php?id=<?php echo urlencode($row['id']); ?>&token=<?php echo urlencode($csrfToken); ?>"
-                                       class="btn-adm-danger-ghost"
-                                       onclick="return confirm('<?php echo htmlspecialchars($row['name'], ENT_QUOTES); ?> (<?php echo htmlspecialchars($row['id'], ENT_QUOTES); ?>) 회원을 탈퇴 처리하시겠습니까?')">
-                                        <i class="bi bi-person-x"></i>
-                                        <span>탈퇴 처리</span>
-                                    </a>
+                                    <form action="adminDeleteMember.php" method="post" class="d-inline m-0"
+                                          onsubmit="return confirm('<?php echo htmlspecialchars($row['name'], ENT_QUOTES); ?> (<?php echo htmlspecialchars($row['id'], ENT_QUOTES); ?>) 회원을 탈퇴 처리하시겠습니까?')">
+                                        <input type="hidden" name="id" value="<?php echo htmlspecialchars($row['id'], ENT_QUOTES); ?>">
+                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES); ?>">
+                                        <button type="submit" class="btn-adm-danger-ghost">
+                                            <i class="bi bi-person-x"></i>
+                                            <span>탈퇴 처리</span>
+                                        </button>
+                                    </form>
                                 <?php else: ?>
                                     <span class="text-muted" style="font-size: 0.78rem;">시스템 보호</span>
                                 <?php endif; ?>

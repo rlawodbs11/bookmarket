@@ -35,7 +35,7 @@ $sessionId = trim((string)($_SESSION['sessionId'] ?? ''));
 // 모든 상태 변경 요청은 CSRF 토큰 검증 필수
 if (!verifyCsrfToken($csrfToken)) {
     http_response_code(403);
-    echo json_encode(['success' => false, 'message' => '보안 토큰(CSRF)이 유효하지 않습니다. 페이지를 새로고침 후 다시 시도해주세요.'], JSON_UNESCAPED_UNICODE);
+    echo json_encode(['success' => false, 'message' => '유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.'], JSON_UNESCAPED_UNICODE);
     exit;
 }
 

@@ -43,7 +43,7 @@ $sessionName = $_SESSION["sessionName"] ?? $sessionId;
 <head>
     <meta charset="utf-8">
     <title>게시글 작성 - BookMarket</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
 </head>
 <body class="d-flex flex-column h-100">
     <!-- 상단 네비게이션 메뉴 로드 -->

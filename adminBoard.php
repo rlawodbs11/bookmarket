@@ -101,12 +101,15 @@ renderAdminHeader(
                                 <span class="badge-soft badge-soft-slate"><?php echo number_format($row['hit']); ?></span>
                             </td>
                             <td class="text-end">
-                                <a href="boardDelete.php?num=<?php echo urlencode($row['num']); ?>&token=<?php echo urlencode($csrfToken); ?>"
-                                   class="btn-adm-danger-ghost"
-                                   onclick="return confirm('이 게시글을 영구 삭제하시겠습니까?')">
-                                    <i class="bi bi-trash3"></i>
-                                    <span>삭제</span>
-                                </a>
+                                <form action="boardDelete.php" method="post" class="d-inline m-0"
+                                      onsubmit="return confirm('이 게시글을 영구 삭제하시겠습니까?')">
+                                    <input type="hidden" name="num" value="<?php echo (int)$row['num']; ?>">
+                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES); ?>">
+                                    <button type="submit" class="btn-adm-danger-ghost">
+                                        <i class="bi bi-trash3"></i>
+                                        <span>삭제</span>
+                                    </button>
+                                </form>
                             </td>
                         </tr>
                     <?php endforeach; ?>

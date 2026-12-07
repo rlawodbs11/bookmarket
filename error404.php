@@ -24,8 +24,11 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-// 요청된 잘못된 URI 경로 확인
+// 요청된 잘못된 URI 경로 확인 및 현재 앱 루트 기준 동적 welcome.php 경로 계산
 $requestedUri = $_SERVER['REQUEST_URI'] ?? '';
+$basePath = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');
+$welcomeUrl = ($basePath === '' ? '' : $basePath) . '/welcome.php';
+$welcomeUrlEscaped = htmlspecialchars($welcomeUrl, ENT_QUOTES, 'UTF-8');
 
 // 1. AJAX/Fetch 비동기 요청일 경우 JSON 형식으로 404 및 리다이렉트 정보 반환
 if (isset($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest') {
@@ -35,14 +38,14 @@ if (isset($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQU
         'error' => 404,
         'message' => '요청하신 웹 리소스를 찾을 수 없습니다.',
         'requested_url' => $requestedUri,
-        'redirect' => '/BookMarket/welcome.php'
+        'redirect' => $welcomeUrl
     ], JSON_UNESCAPED_UNICODE);
     exit;
 }
 
 // 2. 브라우저 일반 웹 요청 시: 군더더기 없이 즉시 메인 홈(welcome.php)으로 302 리다이렉트
 if (!headers_sent()) {
-    header("Location: /BookMarket/welcome.php");
+    header("Location: " . $welcomeUrl);
     exit;
 }
 ?>
@@ -50,15 +53,15 @@ if (!headers_sent()) {
 <html lang="ko">
 <head>
     <meta charset="utf-8">
-    <meta http-equiv="refresh" content="0; url=/BookMarket/welcome.php">
+    <meta http-equiv="refresh" content="0; url=<?php echo $welcomeUrlEscaped; ?>">
     <title>페이지 이동 중 - BookMarket</title>
     <script>
         // 헤더 전송 이후 대체 자바스크립트 즉시 리다이렉트
-        window.location.replace('/BookMarket/welcome.php');
+        window.location.replace(<?php echo json_encode($welcomeUrl, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); ?>);
     </script>
 </head>
 <body style="font-family: sans-serif; text-align: center; padding-top: 50px;">
     <h3>메인 페이지로 이동 중입니다...</h3>
-    <p><a href="/BookMarket/welcome.php">메인 페이지로 바로가기</a></p>
+    <p><a href="<?php echo $welcomeUrlEscaped; ?>">메인 페이지로 바로가기</a></p>
 </body>
 </html>

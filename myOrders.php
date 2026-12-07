@@ -40,7 +40,7 @@ $cancelError = "";
 if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["action"]) && $_POST["action"] === "cancel_order") {
     // [보안 핵심] CSRF 토큰 검증: 피싱 링크나 외부 스크립트로 인한 악의적 강제 주문 취소 공격 방어
     if (!verifyCsrfToken($_POST["csrf_token"] ?? "")) {
-        $cancelError = "잘못된 요청입니다(CSRF 토큰 오류). 다시 시도해주세요.";
+        $cancelError = "유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.";
     } else {
         $cancelOrderId = trim($_POST["order_id"] ?? "");
 
@@ -131,7 +131,7 @@ if (!empty($memberId) && $conn) {
 <head>
     <meta charset="utf-8">
     <title>내 주문 내역 - BookMarket</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <style>
         .tabular-nums { font-variant-numeric: tabular-nums; }

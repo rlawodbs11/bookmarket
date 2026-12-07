@@ -101,7 +101,7 @@ if ($resWait) {
 <head>
     <meta charset="utf-8">
     <title>Q&amp;A 도서 문의 - BookMarket</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <style>
         .qna-badge-general {
@@ -132,7 +132,7 @@ if ($resWait) {
             font-weight: 500;
         }
         .qna-title-link:hover {
-            color: #0d6efd;
+            color: #D94E28;
             text-decoration: underline;
         }
     </style>

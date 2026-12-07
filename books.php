@@ -28,6 +28,7 @@
 
 require "./model.php";
 require_once "./visitorLog.php";
+$csrfToken = getCsrfToken();
 require_once "./siteSettings.php";
 
 // GET 파라미터 수신 및 정규화 (기본 정렬/페이지당 권수는 관리자 실시간 설정 반영)
@@ -141,8 +142,10 @@ if ($conn) {
     mysqli_stmt_close($dStmt);
 }
 
-// 6. 도서별 평균 별점 및 리뷰 건수 일괄 집계 (book_review 테이블 연동)
+// 6. 도서별 평균 별점, 찜 목록, 최근 본 도서 조회
 $ratingMap = [];
+$wishMap = (!empty($_SESSION['sessionId']) && $conn && function_exists('getUserWishlistIds')) ? getUserWishlistIds($conn, (string)$_SESSION['sessionId']) : [];
+$recentBooks = ($conn && function_exists('getRecentBooks')) ? getRecentBooks($conn, 5) : [];
 if ($conn) {
     ensureBookReviewTable($conn);
     seedDefaultBookReviewsIfEmpty($conn);
@@ -175,7 +178,7 @@ function buildQueryUrl($newParams = []) {
 <head>
     <meta charset="utf-8">
     <title>도서 목록 - BookMarket</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <style>
         .book-card {
@@ -186,7 +189,7 @@ function buildQueryUrl($newParams = []) {
             box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08) !important;
         }
         .category-chip {
-            border-radius: 20px;
+            border-radius: 999px;
             padding: 0.35rem 0.85rem;
             font-size: 0.85rem;
             text-decoration: none;
@@ -210,7 +213,7 @@ function buildQueryUrl($newParams = []) {
             </div>
 
             <!-- 검색바 및 정렬 컨트롤 툴바 -->
-            <div class="card p-3 mb-4 border-0 shadow-sm bg-light rounded-3">
+            <div class="card p-3 mb-4 border-0 shadow-sm bg-light rounded-3 bm-frosted-bar">
                 <form method="get" action="./books.php" class="row g-2 align-items-center">
                     <?php if (!empty($category)): ?>
                         <input type="hidden" name="category" value="<?php echo htmlspecialchars($category); ?>">
@@ -298,6 +301,17 @@ function buildQueryUrl($newParams = []) {
                     <?php foreach ($books as $id => $book): ?>
                         <div class="col-md-6 col-lg-4">
                             <div class="h-100 p-4 border rounded-3 bg-white d-flex flex-column shadow-sm book-card position-relative">
+                                <!-- 찜하기 하트 버튼 -->
+                                <?php $isWished = isset($wishMap[$id]); ?>
+                                <button type="button"
+                                        class="btn btn-sm btn-light border rounded-circle position-absolute top-0 start-0 m-3 d-flex align-items-center justify-content-center"
+                                        style="width: 34px; height: 34px; z-index: 2;"
+                                        onclick="toggleBookWishlist('<?php echo htmlspecialchars($id, ENT_QUOTES); ?>', this)"
+                                        title="<?php echo $isWished ? '찜 해제' : '찜하기'; ?>"
+                                        aria-label="찜하기">
+                                    <i class="bi <?php echo $isWished ? 'bi-heart-fill text-danger' : 'bi-heart text-muted'; ?>"></i>
+                                </button>
+
                                 <!-- 카테고리 배지 -->
                                 <div class="position-absolute top-0 end-0 m-3">
                                     <span class="badge bg-light text-secondary border">
@@ -355,9 +369,15 @@ function buildQueryUrl($newParams = []) {
                                     <a href="./book.php?id=<?php echo urlencode($id); ?>" class="btn btn-outline-secondary w-50 btn-sm py-2">
                                         상세보기 &raquo;
                                     </a>
-                                    <a href="./addCart.php?id=<?php echo urlencode($id); ?>&quantity=1&buy_now=1" class="btn btn-danger w-50 btn-sm py-2 fw-medium">
-                                        <i class="bi bi-lightning-charge-fill"></i> 바로구매
-                                    </a>
+                                    <form action="./addCart.php" method="post" class="w-50 m-0">
+                                        <input type="hidden" name="id" value="<?php echo htmlspecialchars($id, ENT_QUOTES); ?>">
+                                        <input type="hidden" name="quantity" value="1">
+                                        <input type="hidden" name="buy_now" value="1">
+                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES); ?>">
+                                        <button type="submit" class="btn btn-danger w-100 btn-sm py-2 fw-medium">
+                                            <i class="bi bi-lightning-charge-fill"></i> 바로구매
+                                        </button>
+                                    </form>
                                 </div>
                             </div>
                         </div>
@@ -398,8 +418,76 @@ function buildQueryUrl($newParams = []) {
                     </ul>
                 </nav>
             <?php endif; ?>
+
+            <?php if (!empty($recentBooks)): ?>
+                <section class="mt-5 pt-4 bm-hairline-top">
+                    <div class="d-flex justify-content-between align-items-end mb-3">
+                        <div>
+                            <p class="bm-eyebrow mb-1">RECENTLY VIEWED</p>
+                            <h2 class="bm-serif h5 fw-bold mb-0">최근 본 도서</h2>
+                        </div>
+                        <span class="small text-muted">최대 5권까지 자동 기록됩니다</span>
+                    </div>
+                    <div class="row g-3">
+                        <?php foreach ($recentBooks as $rb): ?>
+                            <div class="col-6 col-md-4 col-lg">
+                                <a href="./book.php?id=<?php echo urlencode($rb['b_id']); ?>" class="card h-100 p-3 text-decoration-none book-card bm-frosted-bar">
+                                    <div class="text-center mb-2" style="height: 110px;">
+                                        <?php if (!empty($rb['b_fileName']) && file_exists('./uploads/' . $rb['b_fileName'])): ?>
+                                            <img src="./uploads/<?php echo htmlspecialchars($rb['b_fileName']); ?>" alt="<?php echo htmlspecialchars($rb['b_name']); ?>" class="img-fluid rounded" style="max-height: 105px; object-fit: contain;">
+                                        <?php else: ?>
+                                            <div class="h-100 d-flex align-items-center justify-content-center text-muted small">NO COVER</div>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="small fw-bold text-dark text-truncate"><?php echo htmlspecialchars($rb['b_name']); ?></div>
+                                    <div class="small text-danger fw-semibold tabular-nums mt-auto pt-1"><?php echo number_format((int)$rb['b_unitPrice']); ?>원</div>
+                                </a>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </section>
+            <?php endif; ?>
         </div>
     </main>
+
+    <script>
+        const bmBooksCsrfToken = <?php echo json_encode($csrfToken, JSON_UNESCAPED_UNICODE); ?>;
+        async function toggleBookWishlist(bookId, btn) {
+            const fd = new FormData();
+            fd.append('b_id', bookId);
+            fd.append('csrf_token', bmBooksCsrfToken);
+            try {
+                const res = await fetch('./toggleWishlist.php', {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    body: fd
+                });
+                const data = await res.json();
+                if (data.need_login && data.login_url) {
+                    if (confirm('찜하기 기능은 로그인 후 이용할 수 있습니다. 로그인 페이지로 이동할까요?')) {
+                        window.location.href = data.login_url + '?redirect=' + encodeURIComponent('./books.php');
+                    }
+                    return;
+                }
+                if (!data.success) {
+                    alert(data.message || '처리에 실패했습니다.');
+                    return;
+                }
+                const icon = btn.querySelector('i');
+                if (icon) {
+                    icon.className = data.wishlisted ? 'bi bi-heart-fill text-danger' : 'bi bi-heart text-muted';
+                }
+                btn.title = data.wishlisted ? '찜 해제' : '찜하기';
+                const navBadge = document.getElementById('nav-wishlist-badge');
+                if (navBadge && typeof data.count === 'number') {
+                    navBadge.textContent = String(data.count);
+                    navBadge.classList.toggle('d-none', data.count <= 0);
+                }
+            } catch (e) {
+                alert('네트워크 오류가 발생했습니다.');
+            }
+        }
+    </script>
 
     <?php require "./footer.php"; ?>
 </body>

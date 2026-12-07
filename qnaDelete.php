@@ -15,10 +15,6 @@
  * ============================================================================
  */
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
 require_once "./dbconn.php";
 
 $sessionId = $_SESSION["sessionId"] ?? "";
@@ -27,14 +23,14 @@ if (empty($sessionId)) {
     exit;
 }
 
-// CSRF 토큰 검증
-$token = $_GET["csrf_token"] ?? "";
-if (!verifyCsrfToken($token)) {
-    echo "<script>alert('유효하지 않은 요청입니다(CSRF 토큰 오류).'); location.href='./qnaList.php';</script>";
+// POST 요청 및 CSRF 토큰 검증
+$token = $_POST["csrf_token"] ?? $_POST["token"] ?? "";
+if ($_SERVER["REQUEST_METHOD"] !== "POST" || !verifyCsrfToken($token)) {
+    echo "<script>alert('유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.'); location.href='./qnaList.php';</script>";
     exit;
 }
 
-$qId = isset($_GET["q_id"]) ? (int)$_GET["q_id"] : 0;
+$qId = isset($_POST["q_id"]) ? (int)$_POST["q_id"] : 0;
 if ($qId <= 0) {
     echo "<script>alert('잘못된 요청입니다.'); location.href='./qnaList.php';</script>";
     exit;

@@ -34,7 +34,7 @@ function adminOpsCheckAuth(string $csrfToken): ?array {
     if (($_SESSION['sessionId'] ?? '') !== 'admin') return adminOpsDenied();
     if (!function_exists('verifyCsrfToken') || !verifyCsrfToken($csrfToken)) {
         return [
-            'reply' => "🛡️ **보안 토큰(CSRF) 검증에 실패했습니다.**\n\n페이지를 새로고침한 뒤 다시 시도해 주세요.",
+            'reply' => "🛡️ 유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.",
             'engine' => 'security_guard',
             'engine_label' => '🛡️ CSRF 검증 실패'
         ];
@@ -286,6 +286,218 @@ function handleAdminLiveOps(string $msg, $conn, string $csrfToken = ''): ?array 
         return adminOpsReply(
             "🚚 **주문 배송 상태를 즉시 변경했습니다!**\n- 주문번호: **`{$targetOrderId}`**\n- 변경된 상태: **{$newStatus}**\n\n👉 [🚚 배송 조회에서 확인]({$trackUrl}) [📋 관리자 주문 관리](./adminOrders.php)",
             ['admin_ops' => ['action' => 'order_status', 'order_id' => $targetOrderId, 'status' => $newStatus]]
+        );
+    }
+
+    // [9] 관리자 실시간 경영 브리핑 (매출/주문 현황, 재고 부족 도서, 미답변 Q&A)
+    if (preg_match('/(매출|주문\s*현황|경영\s*브리핑|운영\s*리포트|판매\s*현황|오늘\s*주문)/u', $msgLower) && preg_match('/(요약|알려|조회|확인|브리핑|리포트|현황|어때|얼마)/u', $msgLower)) {
+        if (($err = adminOpsCheckAuth($csrfToken)) !== null) return $err;
+        if (!$conn) return adminOpsReply("⚠️ DB 연결을 확인할 수 없습니다.");
+
+        $totOrders = 0; $totRev = 0;
+        if ($r = @mysqli_query($conn, "SELECT COUNT(*) AS cnt, COALESCE(SUM(total_price), 0) AS rev FROM orders WHERE status <> '주문취소'")) {
+            if ($row = mysqli_fetch_assoc($r)) { $totOrders = (int)$row['cnt']; $totRev = (int)$row['rev']; }
+        }
+        $todayOrders = 0; $todayRev = 0;
+        if ($r = @mysqli_query($conn, "SELECT COUNT(*) AS cnt, COALESCE(SUM(total_price), 0) AS rev FROM orders WHERE status <> '주문취소' AND LEFT(order_date, 10) = CURDATE()")) {
+            if ($row = mysqli_fetch_assoc($r)) { $todayOrders = (int)$row['cnt']; $todayRev = (int)$row['rev']; }
+        }
+        $pendingCnt = 0;
+        if ($r = @mysqli_query($conn, "SELECT COUNT(*) AS cnt FROM orders WHERE status IN ('주문완료', '배송준비')")) {
+            if ($row = mysqli_fetch_assoc($r)) { $pendingCnt = (int)$row['cnt']; }
+        }
+
+        $topLines = [];
+        if ($r = @mysqli_query($conn, "SELECT oi.b_id, oi.b_name, SUM(oi.quantity) AS qty FROM order_item oi INNER JOIN orders o ON oi.order_id = o.order_id WHERE o.status <> '주문취소' GROUP BY oi.b_id, oi.b_name ORDER BY qty DESC LIMIT 3")) {
+            while ($row = mysqli_fetch_assoc($r)) {
+                $topLines[] = "  - **[《{$row['b_name']}》](./book.php?id={$row['b_id']})** ({$row['qty']}권 판매)";
+            }
+        }
+        $topSection = !empty($topLines) ? "\n- **인기 판매 Top 3**:\n" . implode("\n", $topLines) : "";
+
+        return adminOpsReply(
+            "📊 **BookMarket 실시간 경영 브리핑**\n\n"
+            . "- **오늘 주문 / 매출**: **{$todayOrders}건 / " . number_format($todayRev) . "원**\n"
+            . "- **누적 유효 주문 / 매출**: **{$totOrders}건 / " . number_format($totRev) . "원**\n"
+            . "- **출고 대기(주문완료·배송준비)**: **{$pendingCnt}건**"
+            . $topSection . "\n\n"
+            . "👉 [🛡️ 관리자 대시보드](./admin.php) [📋 주문 관리](./adminOrders.php)",
+            ['admin_ops' => ['action' => 'sales_briefing', 'today_orders' => $todayOrders, 'today_revenue' => $todayRev, 'total_orders' => $totOrders, 'total_revenue' => $totRev]]
+        );
+    }
+
+    if (preg_match('/(재고\s*부족|품절\s*도서|재고\s*적은|부족한\s*도서|재고\s*\d+\s*권\s*이하)/u', $msgLower)) {
+        if (($err = adminOpsCheckAuth($csrfToken)) !== null) return $err;
+        if (!$conn) return adminOpsReply("⚠️ DB 연결을 확인할 수 없습니다.");
+
+        $threshold = 10;
+        if (preg_match('/(\d+)\s*권\s*이하/u', $msgLower, $tm)) {
+            $threshold = max(0, min(500, (int)$tm[1]));
+        }
+        $lowBooks = [];
+        if ($stmt = mysqli_prepare($conn, "SELECT b_id, b_name, b_unitsInStock FROM book WHERE b_unitsInStock <= ? ORDER BY b_unitsInStock ASC, b_id ASC LIMIT 10")) {
+            mysqli_stmt_bind_param($stmt, "i", $threshold);
+            mysqli_stmt_execute($stmt);
+            $res = mysqli_stmt_get_result($stmt);
+            if ($res) {
+                while ($row = mysqli_fetch_assoc($res)) {
+                    $lowBooks[] = $row;
+                }
+            }
+            mysqli_stmt_close($stmt);
+        }
+
+        if (empty($lowBooks)) {
+            return adminOpsReply("✅ 현재 재고 **{$threshold}권 이하**인 도서가 없습니다! 모든 도서의 재고가 충분합니다.\n\n👉 [📚 도서 관리](./editBook.php)", ['admin_ops' => ['action' => 'low_stock', 'count' => 0]]);
+        }
+
+        $lines = [];
+        foreach ($lowBooks as $lb) {
+            $st = (int)$lb['b_unitsInStock'];
+            $tag = ($st === 0) ? '**품절**' : "{$st}권";
+            $lines[] = "- **[《{$lb['b_name']}》](./book.php?id={$lb['b_id']})** (`{$lb['b_id']}`) — 재고 {$tag} · [수정](./updateBook.php?id={$lb['b_id']})";
+        }
+        return adminOpsReply(
+            "📦 **재고 부족 도서 현황 ({$threshold}권 이하, 최대 10건)**\n\n" . implode("\n", $lines) . "\n\n👉 [📚 도서 관리](./editBook.php)",
+            ['admin_ops' => ['action' => 'low_stock', 'threshold' => $threshold, 'count' => count($lowBooks)]]
+        );
+    }
+
+    if (preg_match('/(미답변|답변\s*대기|답변\s*안\s*달린|q&a\s*현황|qna\s*현황)/iu', $msgLower)) {
+        if (($err = adminOpsCheckAuth($csrfToken)) !== null) return $err;
+        if (!$conn) return adminOpsReply("⚠️ DB 연결을 확인할 수 없습니다.");
+
+        $pendingCnt = 0;
+        if ($r = @mysqli_query($conn, "SELECT COUNT(*) AS cnt FROM qna WHERE status <> '답변완료' OR answer IS NULL OR answer = ''")) {
+            if ($row = mysqli_fetch_assoc($r)) $pendingCnt = (int)$row['cnt'];
+        }
+        if ($pendingCnt === 0) {
+            return adminOpsReply("✅ **모든 Q&A 문의에 답변이 완료되었습니다!**\n\n👉 [📋 Q&A 관리](./adminQna.php)", ['admin_ops' => ['action' => 'unanswered_qna', 'count' => 0]]);
+        }
+
+        $qLines = [];
+        if ($r = @mysqli_query($conn, "SELECT q_id, title, name, regist_day FROM qna WHERE status <> '답변완료' OR answer IS NULL OR answer = '' ORDER BY q_id DESC LIMIT 8")) {
+            while ($row = mysqli_fetch_assoc($r)) {
+                $qLines[] = "- **#{$row['q_id']}** [{$row['title']}](./qnaView.php?id={$row['q_id']}) *(작성자: {$row['name']})*";
+            }
+        }
+        return adminOpsReply(
+            "💬 **미답변 Q&A 현황 (총 {$pendingCnt}건)**\n\n" . implode("\n", $qLines) . "\n\n👉 [📋 Q&A 관리](./adminQna.php)",
+            ['admin_ops' => ['action' => 'unanswered_qna', 'count' => $pendingCnt]]
+        );
+    }
+
+    // [10] 관리자 챗봇으로 Q&A 공식 답변 바로 등록 (A-1)
+    if (preg_match('/((?:q&a|qna|문의)\s*#?(\d+)\s*번?.*?(?:답변|응답)|#?(\d+)\s*번?\s*(?:q&a|qna|문의).*?(?:답변|응답))/iu', $msgLower, $qm) && preg_match('/(달아|등록|작성|남겨|처리|수정|해줘)/u', $msgLower)) {
+        if (($err = adminOpsCheckAuth($csrfToken)) !== null) return $err;
+        if (!$conn) return adminOpsReply("⚠️ DB 연결을 확인할 수 없습니다.");
+
+        $qId = (int)(!empty($qm[2]) ? $qm[2] : ($qm[3] ?? 0));
+        $answerText = '';
+        if (preg_match('/[\'\"“‘](.+?)[\'\"”’]/su', $msg, $am)) {
+            $answerText = trim($am[1]);
+        }
+        $answerText = mb_substr($answerText, 0, 2000, 'UTF-8');
+        if ($qId <= 0 || $answerText === '') {
+            return adminOpsReply("⚠️ Q&A 번호와 답변 내용을 따옴표로 감싸서 입력해 주세요.\n*(예: `Q&A 3번에 '평일 오후 3시 이전 주문 시 당일 출고됩니다.'라고 답변 달아줘`)*");
+        }
+
+        $chk = mysqli_prepare($conn, "SELECT q_id, title FROM qna WHERE q_id = ? LIMIT 1");
+        $qnaRow = null;
+        if ($chk) {
+            mysqli_stmt_bind_param($chk, "i", $qId);
+            mysqli_stmt_execute($chk);
+            $rChk = mysqli_stmt_get_result($chk);
+            $qnaRow = $rChk ? mysqli_fetch_assoc($rChk) : null;
+            mysqli_stmt_close($chk);
+        }
+        if (!$qnaRow) {
+            return adminOpsReply("⚠️ **#{$qId}번** Q&A 문의를 찾을 수 없습니다.");
+        }
+
+        $adminName = (string)($_SESSION['sessionName'] ?? '관리자');
+        $answerDay = date('Y-m-d H:i');
+        $upd = mysqli_prepare($conn, "UPDATE qna SET answer = ?, status = '답변완료', answer_admin = ?, answer_day = ? WHERE q_id = ?");
+        if ($upd) {
+            mysqli_stmt_bind_param($upd, "sssi", $answerText, $adminName, $answerDay, $qId);
+            mysqli_stmt_execute($upd);
+            mysqli_stmt_close($upd);
+        }
+
+        return adminOpsReply(
+            "✅ **Q&A #{$qId}번에 공식 답변을 등록했습니다!**\n- 문의 제목: **{$qnaRow['title']}**\n- 등록된 답변: {$answerText}\n\n👉 [📋 답변 확인하기](./qnaView.php?id={$qId}) [📋 Q&A 관리](./adminQna.php)",
+            ['admin_ops' => ['action' => 'qna_answer', 'q_id' => $qId]]
+        );
+    }
+
+    // [11] 관리자 챗봇으로 신규 도서 한 줄 등록 (A-2)
+    if (preg_match('/(신규\s*도서|새\s*도서|도서\s*등록|책\s*등록)/u', $msgLower) && preg_match('/(등록|추가|올려|생성)/u', $msgLower)) {
+        if (($err = adminOpsCheckAuth($csrfToken)) !== null) return $err;
+        if (!$conn) return adminOpsReply("⚠️ DB 연결을 확인할 수 없습니다.");
+
+        $bookTitle = '';
+        if (preg_match('/[\'\"“‘](.+?)[\'\"”’]/u', $msg, $tm)) {
+            $bookTitle = trim($tm[1]);
+        }
+        $bookTitle = mb_substr($bookTitle, 0, 100, 'UTF-8');
+        if ($bookTitle === '') {
+            return adminOpsReply("⚠️ 등록할 도서명을 따옴표로 감싸서 입력해 주세요.\n*(예: `신규 도서 등록 '클린 코드' 저자 로버트 마틴 가격 33000원 분야 IT 재고 20권`)*");
+        }
+
+        $author = 'BookMarket 편집부';
+        if (preg_match('/저자\s*[:：]?\s*(.+?)(?=\s*(?:가격|정가|판매가|분야|분류|재고|설명)|$)/u', $msg, $aum)) {
+            $parsedAuthor = trim($aum[1]);
+            if ($parsedAuthor !== '') $author = mb_substr($parsedAuthor, 0, 50, 'UTF-8');
+        }
+
+        $price = parseKoreanAmount($msg);
+        if ($price < 1000 || $price > 500000) $price = 20000;
+
+        $category = 'IT모바일';
+        if (preg_match('/(?:분야|분류)\s*[:：]?\s*(.+?)(?=\s*(?:저자|가격|정가|판매가|재고|설명)|$)/u', $msg, $cm)) {
+            $parsedCat = trim($cm[1]);
+            if ($parsedCat !== '') $category = mb_substr($parsedCat, 0, 50, 'UTF-8');
+        }
+
+        $stock = 20;
+        if (preg_match('/재고\s*[:：]?\s*(\d+)\s*(?:권|개)?/u', $msg, $sm)) {
+            $stock = max(0, min(9999, (int)$sm[1]));
+        }
+
+        // 고유 ISBN 코드 생성 및 중복 확인
+        $newId = '';
+        for ($try = 0; $try < 15; $try++) {
+            $cand = 'ISBN' . random_int(5000, 9999);
+            $chk = mysqli_prepare($conn, "SELECT b_id FROM book WHERE b_id = ? LIMIT 1");
+            $exists = false;
+            if ($chk) {
+                mysqli_stmt_bind_param($chk, "s", $cand);
+                mysqli_stmt_execute($chk);
+                $rChk = mysqli_stmt_get_result($chk);
+                $exists = ($rChk && mysqli_fetch_assoc($rChk)) ? true : false;
+                mysqli_stmt_close($chk);
+            }
+            if (!$exists) { $newId = $cand; break; }
+        }
+        if ($newId === '') $newId = 'ISBN' . time();
+
+        $desc = "{$bookTitle} ({$author} 저) — BookMarket 추천 신간 도서입니다.";
+        $relDate = date('Y-m-d');
+        $ins = mysqli_prepare($conn, "INSERT INTO book (b_id, b_name, b_unitPrice, b_author, b_description, b_category, b_unitsInStock, b_releaseDate, b_condition, b_fileName, b_link) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'N', '', '')");
+        if ($ins) {
+            mysqli_stmt_bind_param($ins, "ssisssis", $newId, $bookTitle, $price, $author, $desc, $category, $stock, $relDate);
+            mysqli_stmt_execute($ins);
+            mysqli_stmt_close($ins);
+        }
+
+        return adminOpsReply(
+            "📚 **신규 도서를 실시간으로 등록했습니다!**\n\n"
+            . "- 도서코드: **`{$newId}`**\n"
+            . "- 도서명: **[《{$bookTitle}》](./book.php?id={$newId})**\n"
+            . "- 저자: {$author} | 분야: {$category}\n"
+            . "- 가격: **" . number_format($price) . "원** | 재고: **{$stock}권**\n\n"
+            . "👉 [📖 등록된 도서 보기](./book.php?id={$newId}) [✏️ 도서 수정](./updateBook.php?id={$newId})",
+            ['admin_ops' => ['action' => 'book_create', 'book_id' => $newId]]
         );
     }
 

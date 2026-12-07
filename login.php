@@ -13,9 +13,11 @@ if (isset($_SESSION["sessionId"])) {
 
 $error = isset($_GET["error"]) ? $_GET["error"] : "";
 $locked = isset($_GET["locked"]) ? $_GET["locked"] : "";
+$reset = isset($_GET["reset"]) ? $_GET["reset"] : "";
 $reason = isset($_GET["reason"]) ? trim($_GET["reason"]) : "";
 $safeRedirect = sanitizeInternalRedirect($_GET["redirect"] ?? "", "");
 $failCount = $_SESSION['login_fail_count'] ?? 0;
+$csrfToken = getCsrfToken();
 
 $editorialQuotes = [
     ['좋은 책 한 권이 하루의 결을 바꿉니다.', 'BOOKMARKET CURATION · ISSUE 01'],
@@ -31,7 +33,7 @@ $pickedQuote = $editorialQuotes[array_rand($editorialQuotes)];
 <head>
     <meta charset="utf-8">
     <title>로그인 — BookMarket</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
 </head>
 <body class="d-flex flex-column h-100">
     <?php require "./menu.php"; ?>
@@ -72,10 +74,19 @@ $pickedQuote = $editorialQuotes[array_rand($editorialQuotes)];
                     <p class="bm-eyebrow mb-2">MEMBER SIGN IN</p>
                     <h1 class="bm-serif display-6 fw-bold mb-4 pb-3 bm-hairline-bottom">로그인</h1>
 
-                    <?php if ($locked === "1"): ?>
+                    <?php if ($reset === "1"): ?>
+                        <div class="alert alert-success border rounded-0 small" role="alert">
+                            <strong>✅ 비밀번호가 성공적으로 변경되었습니다.</strong><br>
+                            새로 설정하신 비밀번호로 로그인해 주세요.
+                        </div>
+                    <?php elseif ($locked === "1"): ?>
                         <div class="alert alert-warning border rounded-0 small" role="alert">
                             <strong>⚠️ 보안 잠금 활성화</strong><br>
                             비밀번호 5회 연속 오류로 인해 보안상 <strong>5분간 로그인이 일시 제한</strong>되었습니다. 잠시 후 다시 시도해주세요.
+                        </div>
+                    <?php elseif ($error === "csrf"): ?>
+                        <div class="alert alert-danger border rounded-0 small" role="alert">
+                            유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.
                         </div>
                     <?php elseif ($error === "1"): ?>
                         <div class="alert alert-danger border rounded-0 small" role="alert">
@@ -95,6 +106,7 @@ $pickedQuote = $editorialQuotes[array_rand($editorialQuotes)];
                     <?php endif; ?>
 
                     <form name="loginForm" action="./processLogin.php" method="post">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                         <?php if ($safeRedirect !== ""): ?>
                             <input type="hidden" name="redirect" value="<?php echo htmlspecialchars($safeRedirect, ENT_QUOTES, 'UTF-8'); ?>">
                         <?php endif; ?>
@@ -104,7 +116,10 @@ $pickedQuote = $editorialQuotes[array_rand($editorialQuotes)];
                         </div>
 
                         <div class="mb-4">
-                            <label for="password" class="form-label small fw-bold text-uppercase" style="letter-spacing: 0.06em;">비밀번호</label>
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label for="password" class="form-label small fw-bold text-uppercase mb-0" style="letter-spacing: 0.06em;">비밀번호</label>
+                                <a href="./findPassword.php" class="small text-decoration-none" style="color: #D94E28;">비밀번호 찾기 &rarr;</a>
+                            </div>
                             <input type="password" id="password" name="password" class="form-control py-2" placeholder="비밀번호를 입력하세요" required>
                         </div>
 
@@ -120,7 +135,7 @@ $pickedQuote = $editorialQuotes[array_rand($editorialQuotes)];
                     </form>
 
                     <div class="mt-4 p-3 small" style="background: #FAF8F4; border: 1px solid #DDD7CC;">
-                        <strong>테스트 관리자 계정:</strong> 아이디 <code>admin</code> / 비밀번호 <code>1234</code>
+                        <strong>안내:</strong> 비밀번호를 잊으셨나요? <a href="./findPassword.php" class="fw-semibold text-decoration-none" style="color: #D94E28;">비밀번호 찾기</a>에서 본인 확인 후 즉시 재설정할 수 있습니다. <span class="text-muted">(관리자 계정은 <code>.env</code> 설정 참조)</span>
                     </div>
                 </div>
             </section>

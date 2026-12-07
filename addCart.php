@@ -25,16 +25,26 @@
  * ============================================================================
  */
 
-// 세션을 사용하여 장바구니 배열($_SESSION["cartlist"])에 접근하기 위해 세션 시작
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
 require_once "./model.php";
 
-// GET 또는 POST 파라미터로 전달된 도서코드, 수량, 바로구매 여부 수신
-$id = isset($_REQUEST["id"]) ? trim($_REQUEST["id"]) : "";
-$quantity = isset($_REQUEST["quantity"]) ? max(1, (int)$_REQUEST["quantity"]) : 1;
-$isBuyNow = !empty($_REQUEST["buy_now"]);
+$isJsonRequest = (isset($_POST["format"]) && $_POST["format"] === "json") || (isset($_GET["format"]) && $_GET["format"] === "json");
+
+// [보안 검증] POST 요청 및 CSRF 토큰 검증
+if ($_SERVER["REQUEST_METHOD"] !== "POST" || !verifyCsrfToken($_POST["csrf_token"] ?? "")) {
+    if ($isJsonRequest) {
+        http_response_code(403);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(["success" => false, "message" => "유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요."], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    echo "<script>alert('유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.'); location.href = './books.php';</script>";
+    exit;
+}
+
+// POST 파라미터로 전달된 도서코드, 수량, 바로구매 여부 수신
+$id = isset($_POST["id"]) ? trim($_POST["id"]) : "";
+$quantity = isset($_POST["quantity"]) ? max(1, min(999, (int)$_POST["quantity"])) : 1;
+$isBuyNow = !empty($_POST["buy_now"]);
 
 // 도서코드가 전달되지 않았으면 도서 목록 페이지로 돌려보냄
 if (empty($id)) {
@@ -47,10 +57,35 @@ $book = getBookById($id);
 
 // 만약 존재하지 않는 도서코드라면 경고창을 띄우고 도서 목록으로 이동
 if (!$book) {
+    if ($isJsonRequest) {
+        http_response_code(404);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(["success" => false, "message" => "존재하지 않는 도서입니다."], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     echo "<script>
         alert('존재하지 않는 도서입니다.');
         location.href = './books.php';
     </script>";
+    exit;
+}
+
+// 품절 및 재고 초과 사전 검증
+$availableStock = max(0, (int)($book["unitsInStock"] ?? 0));
+$existingQty = isset($_SESSION["cartlist"][$id]["quantity"]) ? (int)$_SESSION["cartlist"][$id]["quantity"] : 0;
+$requestedTotal = $isBuyNow ? $quantity : ($existingQty + $quantity);
+if ($availableStock <= 0 || $requestedTotal > $availableStock) {
+    $errMsg = ($availableStock <= 0)
+        ? "현재 품절된 도서입니다."
+        : "재고가 부족합니다. (현재 구매 가능 수량: {$availableStock}권)";
+    if ($isJsonRequest) {
+        http_response_code(400);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(["success" => false, "message" => $errMsg], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $safeBookUrl = "./book.php?id=" . urlencode($id);
+    echo "<script>alert(" . json_encode($errMsg, JSON_UNESCAPED_UNICODE) . "); location.href = " . json_encode($safeBookUrl) . ";</script>";
     exit;
 }
 
@@ -94,7 +129,7 @@ if ($isBuyNow) {
     }
 
     // 비동기 JSON 응답 요청인 경우 장바구니 총 수량 반환
-    if (isset($_REQUEST["format"]) && $_REQUEST["format"] === "json") {
+    if ($isJsonRequest) {
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode([
             "success" => true,

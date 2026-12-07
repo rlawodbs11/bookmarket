@@ -36,6 +36,11 @@ if (empty($sessionId)) {
     exit;
 }
 
+if ($_SERVER["REQUEST_METHOD"] !== "POST") {
+    header("Location: ./updateMember.php");
+    exit;
+}
+
 // ----------------------------------------------------------------------------
 // [1] POST 파라미터 수신 및 공백 제거
 // ----------------------------------------------------------------------------
@@ -57,7 +62,7 @@ if ($id !== $sessionId) {
 
 // [보안 검증 3] CSRF 토큰 검증 (외부 악성 사이트에서 유도된 위조 요청 차단)
 if (!verifyCsrfToken($_POST["csrf_token"] ?? "")) {
-    echo "<script>alert('잘못된 요청입니다(CSRF 토큰 오류).'); history.back();</script>";
+    echo "<script>alert('유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.'); history.back();</script>";
     exit;
 }
 

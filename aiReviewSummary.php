@@ -54,7 +54,9 @@ if ((int)$stats['total_count'] > 0 && $mode !== 'local' && defined('OLLAMA_API_U
     curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
     curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
         'model' => defined('OLLAMA_MODEL') ? OLLAMA_MODEL : 'qwen2.5:3b',
-        'prompt' => $prompt,
+        'messages' => [
+            ['role' => 'user', 'content' => $prompt]
+        ],
         'stream' => false,
         'keep_alive' => defined('OLLAMA_KEEP_ALIVE') ? OLLAMA_KEEP_ALIVE : '3m',
         'options' => ['temperature' => 0.3, 'num_predict' => 240, 'num_ctx' => 1536]
@@ -67,7 +69,7 @@ if ((int)$stats['total_count'] > 0 && $mode !== 'local' && defined('OLLAMA_API_U
 
     if ($code === 200 && !empty($res)) {
         $d = json_decode($res, true);
-        $aiRaw = (string)($d['response'] ?? '');
+        $aiRaw = (string)($d['message']['content'] ?? ($d['response'] ?? ''));
         if ($aiRaw !== '' && preg_match('/\{.*\}/s', $aiRaw, $jm)) {
             $parsed = json_decode($jm[0], true);
             if (is_array($parsed) && !empty($parsed['summary_lines']) && is_array($parsed['summary_lines'])) {

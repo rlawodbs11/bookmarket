@@ -40,8 +40,14 @@ function generateLocalReply(string $msg, $conn): string {
 
     // 3. 배송 및 출고 관련 질의
     if (preg_match('/(배송|택배|언제|얼마|기간|출고|배송비)/u', $msgLower)) {
+        $shipFee = function_exists('getSiteSetting') ? max(0, (int)getSiteSetting($conn, 'shipping_fee', '0')) : 0;
+        $freeMin = function_exists('getSiteSetting') ? max(0, (int)getSiteSetting($conn, 'free_shipping_min', '0')) : 0;
+        $shipPolicyText = ($shipFee <= 0)
+            ? "**전 상품 무료배송**으로 운영되고 있습니다!"
+            : "기본 **" . number_format($shipFee) . "원**" . ($freeMin > 0 ? " (**" . number_format($freeMin) . "원 이상 주문 시 무료배송**)" : "") . "입니다.";
+
         return "🚚 **BookMarket 배송 안내**\n\n" .
-               "- **배송비**: BookMarket은 **전 상품 무료배송**으로 운영되고 있습니다!\n" .
+               "- **배송비**: BookMarket은 현재 {$shipPolicyText}\n" .
                "- **배송 기간**: 평일 오후 3시 이전 주문 건은 당일 출고되며, 수도권은 주문 완료 후 **1~2영업일 이내**, 그 외 지역은 **3일 이내**에 안전하게 받아보실 수 있습니다.\n" .
                "- **도서 수령**: 주문하신 도서는 에어캡과 전용 박스로 꼼꼼히 포장되어 발송됩니다.\n\n" .
                "주문 현황이나 특이사항 문의는 [Q&A 게시판](./qnaList.php)에 남겨주시면 빠르게 안내해 드리겠습니다.";
@@ -49,18 +55,25 @@ function generateLocalReply(string $msg, $conn): string {
 
     // 4. 주문 / 장바구니 / 결제 관련 질의
     if (preg_match('/(주문|장바구니|카트|구매|결제|사고 싶)/u', $msgLower)) {
+        $shipFee = function_exists('getSiteSetting') ? max(0, (int)getSiteSetting($conn, 'shipping_fee', '0')) : 0;
+        $freeMin = function_exists('getSiteSetting') ? max(0, (int)getSiteSetting($conn, 'free_shipping_min', '0')) : 0;
+        $shipStepText = ($shipFee <= 0)
+            ? "안전하게 무료배송됩니다!"
+            : "배송비 정책(" . number_format($shipFee) . "원" . ($freeMin > 0 ? ", " . number_format($freeMin) . "원 이상 무료" : "") . ")이 적용되어 안전하게 배송됩니다!";
+
         return "🛒 **도서 주문 및 구매 방법**\n\n" .
                "1. **[도서 목록(Books)](./books.php)**에서 원하시는 도서를 선택하여 상세페이지로 이동합니다.\n" .
                "2. **[도서 주문 &raquo;]** 버튼을 클릭하여 장바구니에 담습니다.\n" .
                "3. 상단 메뉴의 **[장바구니](./cart.php)**에서 주문 수량을 확인하고 **[주문하기]**를 진행합니다.\n" .
-               "4. 받으실 분의 주소와 연락처를 입력하시면 안전하게 무료배송됩니다!\n\n" .
+               "4. 받으실 분의 주소와 연락처를 입력하시면 {$shipStepText}\n\n" .
                "지금 어떤 책을 찾고 계신가요? 책 제목이나 분야(웹, 자바, 소설 등)를 말씀해 주시면 바로 찾아드릴게요!";
     }
 
-    // 5. 회원가입 / 로그인 / 보안 관련 질의
+    // 5. 회원가입 / 로그인 / 보안 / 비밀번호 찾기 관련 질의
     if (preg_match('/(회원|가입|로그인|비밀번호|계정|탈퇴|해시)/u', $msgLower)) {
         return "👤 **회원 계정 및 보안 안내**\n\n" .
                "- **로그인/회원가입**: 상단 우측의 [로그인](./login.php) 또는 [회원가입](./addMember.php) 메뉴를 이용하실 수 있습니다.\n" .
+               "- **비밀번호 찾기/재설정**: 비밀번호를 잊으셨다면 [비밀번호 찾기](./findPassword.php)에서 아이디·성명·이메일/전화번호 확인 후 바로 재설정하실 수 있습니다.\n" .
                "- **철저한 보안**: 모든 고객님의 비밀번호는 최신 **Bcrypt 단방향 해시 알고리즘**(`password_hash`)으로 암호화되어 관리자도 원문을 알 수 없도록 안전하게 보호됩니다.\n" .
                "- **회원 혜택**: 로그인 시 장바구니 유지, 주문 배송지 자동완성, [Q&A 문의 등록](./qnaWrite.php) 등을 편리하게 이용하실 수 있습니다.";
     }
@@ -109,7 +122,7 @@ function generateLocalReply(string $msg, $conn): string {
             $reply .= "- **[《{$bk['b_name']}》](./book.php?id={$bk['b_id']})**\n";
             $reply .= "  · 저자: {$bk['b_author']} | 분류: {$bk['b_category']}\n";
             $reply .= "  · 가격: **" . number_format($bk['b_unitPrice']) . "원** | 재고: {$bk['b_unitsInStock']}권\n";
-            $reply .= "  · 소개: " . mb_substr($bk['b_description'], 0, 80) . "...\n";
+            $reply .= "  · 소개: " . sanitizeRagDescription((string)$bk['b_description'], 80) . "...\n";
             $reply .= "  · [👉 도서 상세정보 보기](./book.php?id={$bk['b_id']}) [🛒 장바구니 바로 담기](action:add_cart:{$bk['b_id']})\n\n";
         }
         $reply .= "도서 제목을 클릭해 상세 페이지로 이동하거나 **[🛒 장바구니 바로 담기]** 버튼으로 즉시 담아보세요!";
@@ -134,7 +147,7 @@ function generateLocalReply(string $msg, $conn): string {
         foreach ($recommendBooks as $bk) {
             $reply .= "- **[《{$bk['b_name']}》](./book.php?id={$bk['b_id']})**\n";
             $reply .= "  · 저자: {$bk['b_author']} | 가격: **" . number_format($bk['b_unitPrice']) . "원**\n";
-            $reply .= "  · 특징: " . mb_substr($bk['b_description'], 0, 75) . "...\n";
+            $reply .= "  · 특징: " . sanitizeRagDescription((string)$bk['b_description'], 75) . "...\n";
             $reply .= "  · [🛒 장바구니 바로 담기](action:add_cart:{$bk['b_id']})\n\n";
         }
         $reply .= "더 많은 도서를 보시려면 **[도서 목록(Books)](./books.php)**에서 다양한 분야의 도서를 확인해 보세요!\n\n" .
@@ -148,6 +161,107 @@ function generateLocalReply(string $msg, $conn): string {
 // ============================================================================
 // [2] 로컬 Ollama LLM 호출 함수 (keep_alive='3m' 자동 해제 + 페이지 이동 카드 연동)
 // ============================================================================
+/**
+ * Ollama 응답 본문에 포함된 도서 링크 경로 오타(./book.php/book.php?id=..., ././book.php?id=...)를 정규화하고,
+ * $ragBooks가 제공된 경우 존재하지 않는 가짜 도서코드 링크를 ./books.php로 안전 치환합니다.
+ */
+function sanitizeOllamaReplyLinks(string $reply, array $ragBooks = []): string {
+    // 0) LLM이 백슬래시로 이스케이프한 마크다운 기호(\[, \], \(, \), \_) 및 localhost 절대경로 정규화
+    $cleanReply = (string)preg_replace('/\\\\([\[\]\(\)_])/', '$1', trim($reply));
+    $cleanReply = (string)preg_replace(
+        '/https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/bookmarket\/([a-zA-Z0-9_\-]+\.php(?:\?[a-zA-Z0-9_=&%\-\.]*)?)/i',
+        './$1',
+        $cleanReply
+    );
+
+    // 1) ./book.php/book.php?id=..., /book.php/book.php?id=..., ././book.php?id=..., book.php?id=... -> ./book.php?id=...
+    $normalized = preg_replace(
+        '/(?:\.\/|\/)*(?:book\.php\/)+book\.php\?id=/i',
+        './book.php?id=',
+        $cleanReply
+    );
+    $normalized = preg_replace(
+        '/(?:\.\/)+book\.php\?id=/i',
+        './book.php?id=',
+        (string)$normalized
+    );
+
+    // 2) 할루시네이션(목록에 없는 가짜 도서코드) 링크가 본문에 포함되면 전체 도서 목록(./books.php)으로 안전 치환
+    if (!empty($ragBooks)) {
+        $normalized = (string)preg_replace_callback('/\.\/book\.php\?id=([a-zA-Z0-9_\-]+)/i', function ($m) use ($ragBooks) {
+            $foundId = strtoupper($m[1]);
+            foreach ($ragBooks as $bid => $bk) {
+                if (strtoupper($bid) === $foundId) {
+                    return './book.php?id=' . $bid;
+                }
+            }
+            return './books.php';
+        }, (string)$normalized);
+    }
+
+    // 3) [./cart.php], [./books.php](./books.php), 단독 ./cart.php 등 .php 파일명 노출을 친절한 한글 마크다운 링크로 변환
+    $pageLabels = [
+        'cart.php' => '장바구니',
+        'books.php' => '도서 목록',
+        'myOrders.php' => '내 주문 조회',
+        'trackDelivery.php' => '배송 조회',
+        'qnaList.php' => 'Q&A 게시판',
+        'qnaWrite.php' => 'Q&A 문의',
+        'boardList.php' => '자유 게시판',
+        'login.php' => '로그인',
+        'addMember.php' => '회원가입',
+        'findPassword.php' => '비밀번호 찾기',
+        'updateMember.php' => '회원 정보 수정',
+        'welcome.php' => '홈',
+        'book.php' => '도서 상세 보기',
+        'wishlist.php' => '찜 목록',
+    ];
+    $phpPattern = implode('|', array_map(function ($k) { return preg_quote($k, '/'); }, array_keys($pageLabels)));
+
+    // 3-a) [./cart.php] 또는 [cart.php] (뒤에 (...)가 없는 경우) -> [장바구니](./cart.php)
+    $normalized = (string)preg_replace_callback('/\[(?:\.\/)?(' . $phpPattern . ')(\?[a-zA-Z0-9_=&%\-\.]*)?\](?!\()/i', function ($m) use ($pageLabels) {
+        $fileKey = $m[1];
+        $label = $fileKey;
+        foreach ($pageLabels as $k => $v) {
+            if (strcasecmp($k, $fileKey) === 0) { $label = $v; $fileKey = $k; break; }
+        }
+        $qs = $m[2] ?? '';
+        return "[{$label}](./{$fileKey}{$qs})";
+    }, (string)$normalized);
+
+    // 3-b) [./cart.php](./cart.php) 처럼 라벨에 .php 파일명이 들어간 마크다운 링크 -> [장바구니](./cart.php)
+    $normalized = (string)preg_replace_callback('/\[([^\]]*\.php[^\]]*)\]\((\.\/[a-zA-Z0-9_\-]+\.php(?:\?[a-zA-Z0-9_=&%\-\.]*)?)\)/i', function ($m) use ($pageLabels) {
+        $url = $m[2];
+        $label = '페이지 바로가기';
+        foreach ($pageLabels as $k => $v) {
+            if (stripos($url, $k) !== false) { $label = $v; break; }
+        }
+        return "[{$label}]({$url})";
+    }, (string)$normalized);
+
+    // 3-c) 본문에 마크다운 없이 단독 노출된 ./cart.php 등 -> [장바구니](./cart.php)
+    $normalized = (string)preg_replace_callback('/(^|[\s>])(\.\/(' . $phpPattern . ')(\?[a-zA-Z0-9_=&%\-\.]*)?)(?=[\s.,)!?\]<]|$)/iu', function ($m) use ($pageLabels) {
+        $fileKey = $m[3];
+        $label = $fileKey;
+        foreach ($pageLabels as $k => $v) {
+            if (strcasecmp($k, $fileKey) === 0) { $label = $v; $fileKey = $k; break; }
+        }
+        $qs = $m[4] ?? '';
+        return $m[1] . "[{$label}](./{$fileKey}{$qs})";
+    }, (string)$normalized);
+
+    // 4) LLM이 잘못 생성하거나 할루시네이션한 내부 action:/명령 프로토콜 문법 제거 (정상 액션 버튼은 서버가 별도 결합)
+    $normalized = (string)preg_replace('/\[[^\]]*\]\(\s*action:[^)]*\)/iu', '', (string)$normalized);
+    $normalized = (string)preg_replace('/[\[\(]\s*action:[a-z_]+(?::[a-zA-Z0-9_\-]+)*\s*[\]\)]/iu', '', (string)$normalized);
+    $normalized = (string)preg_replace('/\baction:[a-z_]+:[a-zA-Z0-9_\-]+/iu', '', (string)$normalized);
+    $normalized = (string)preg_replace('/[\[\(]?\s*__(?:ADD_CART|ORDER_NOW|PREPARE_CHECKOUT|CONFIRM_CHECKOUT|ADD_BUNDLE|SYNC_COVERS|BUDGET|ROADMAP|WEATHER|EXT_SEARCH|REQUEST_BOOK)(?::[a-zA-Z0-9_\-]+)?__(?::[a-zA-Z0-9_\-]+)?\s*[\]\)]?/iu', '', (string)$normalized);
+    $normalized = (string)preg_replace('/__(.+?)__/u', '**$1**', (string)$normalized);
+    $normalized = (string)preg_replace('/[ \t]{2,}/', ' ', (string)$normalized);
+    $normalized = (string)preg_replace('/\n{3,}/', "\n\n", (string)$normalized);
+
+    return trim((string)$normalized);
+}
+
 function buildOllamaReferencedBooksCard(string $ollamaReply, array $ragBooks, string $userMessage): array {
     $replyLower = mb_strtolower($ollamaReply);
     $msgLower = mb_strtolower($userMessage);
@@ -193,6 +307,7 @@ function buildOllamaReferencedBooksCard(string $ollamaReply, array $ragBooks, st
         '자유 게시판|게시판|커뮤니티' => ['📋 게시판', './boardList.php'],
         '내 주문|주문 내역|배송 조회' => ['📦 내 주문 조회', './myOrders.php'],
         '로그인' => ['🔐 로그인', './login.php'],
+        '비밀번호\s*찾기|비밀번호\s*재설정|비번\s*찾기' => ['🔑 비밀번호 찾기', './findPassword.php'],
         '회원가입|가입' => ['👤 회원가입', './addMember.php']
     ];
     $extraPageLinks = [];
@@ -205,16 +320,7 @@ function buildOllamaReferencedBooksCard(string $ollamaReply, array $ragBooks, st
         $navLinksMd .= "\n\n**🔗 요청하신 페이지 바로가기:** " . implode(' · ', $extraPageLinks);
     }
 
-    // 할루시네이션(목록에 없는 가짜 도서코드) 링크가 본문에 포함되면 전체 도서 목록(./books.php)으로 안전 치환
-    $cleanedReply = preg_replace_callback('/\.\/book\.php\?id=([a-zA-Z0-9_\-]+)/i', function ($m) use ($ragBooks) {
-        $foundId = strtoupper($m[1]);
-        foreach ($ragBooks as $bid => $bk) {
-            if (strtoupper($bid) === $foundId) {
-                return './book.php?id=' . $bid;
-            }
-        }
-        return './books.php';
-    }, trim($ollamaReply));
+    $cleanedReply = sanitizeOllamaReplyLinks($ollamaReply, $ragBooks);
 
     return [
         'reply' => $cleanedReply . $navLinksMd,
@@ -285,6 +391,50 @@ function extractEnhancedKoreanKeywords(string $userMessage): array {
     return array_values(array_unique($expanded));
 }
 
+function stripInternalProtocolTokens(string $text): string {
+    $cleaned = (string)preg_replace('/\[[^\]]*\]\(\s*action:[^)]*\)/iu', '', $text);
+    $cleaned = (string)preg_replace('/[\[\(]\s*action:[a-z_]+(?::[a-zA-Z0-9_\-]+)*\s*[\]\)]/iu', '', $cleaned);
+    $cleaned = (string)preg_replace('/\baction:[a-z_]+:[a-zA-Z0-9_\-]+/iu', '', $cleaned);
+    $cleaned = (string)preg_replace('/[\[\(]?\s*__(?:ADD_CART|ORDER_NOW|PREPARE_CHECKOUT|CONFIRM_CHECKOUT|ADD_BUNDLE|SYNC_COVERS|BUDGET|ROADMAP|WEATHER|EXT_SEARCH|REQUEST_BOOK)(?::[a-zA-Z0-9_\-]+)?__(?::[a-zA-Z0-9_\-]+)?\s*[\]\)]?/iu', '', $cleaned);
+    $cleaned = (string)preg_replace('/[ \t]{2,}/', ' ', $cleaned);
+    return trim($cleaned);
+}
+
+function humanizeInternalUserMessage(string $userMessage): string {
+    if (preg_match('/^__ROADMAP__:([a-z_]+)$/i', $userMessage)) {
+        return '선택한 분야의 3단계 학습 로드맵을 친절하게 안내해 주세요.';
+    }
+    if (preg_match('/^__BUDGET__:([a-z0-9_]+)$/i', $userMessage)) {
+        return '선택한 예산에 맞는 추천 도서 조합을 친절하게 안내해 주세요.';
+    }
+    if (preg_match('/^__WEATHER__:(.+)$/iu', $userMessage)) {
+        return '현재 날씨에 어울리는 추천 도서를 친절하게 안내해 주세요.';
+    }
+    if (preg_match('/^__EXT_SEARCH__:(.+)$/iu', $userMessage)) {
+        return '외부 서점 검색 결과를 친절하게 요약해 주세요.';
+    }
+    if (preg_match('/^__[A-Z_]+__/i', $userMessage)) {
+        return '요청하신 도서 정보를 친절하게 안내해 주세요.';
+    }
+    return $userMessage;
+}
+
+function sanitizeRagDescription(string $desc, int $maxLen = 110): string {
+    $clean = strip_tags($desc);
+    // 마크다운 피싱 링크([텍스트](URL))를 일반 텍스트로 평탄화하고 원시 URL 제거
+    $clean = (string)preg_replace('/\[([^\]]+)\]\([^)]*\)/u', '$1', $clean);
+    $clean = (string)preg_replace('/https?:\/\/\S+/iu', '', $clean);
+    $clean = stripInternalProtocolTokens($clean);
+    // 간접 프롬프트 인젝션(Indirect Prompt Injection) 지시문 무력화
+    $clean = (string)preg_replace('/(ignore\s+(?:all\s+)?(?:previous|prior)\s+instructions|(?:system|reveal)\s+prompt|이전\s*(?:모든\s*)?지시(?:사항)?\s*(?:를\s*)?무시|시스템\s*프롬프트)/iu', '', $clean);
+    $clean = str_replace(['[', ']'], ['(', ')'], $clean);
+    $clean = trim((string)preg_replace('/\s+/u', ' ', $clean));
+    if ($maxLen > 0 && mb_strlen($clean, 'UTF-8') > $maxLen) {
+        $clean = mb_substr($clean, 0, $maxLen, 'UTF-8');
+    }
+    return $clean;
+}
+
 function prepareOllamaChatRequest(string $userMessage, string $systemPrompt, $conn = null, string $toolContext = '', array $chatHistory = [], array $pageContext = []): array {
     $ragContext = "";
     $books = [];
@@ -317,7 +467,7 @@ function prepareOllamaChatRequest(string $userMessage, string $systemPrompt, $co
             $resCur = mysqli_stmt_get_result($stmtCur);
             if ($curBook = mysqli_fetch_assoc($resCur)) {
                 $books[$curBook['b_id']] = $curBook;
-                $descCur = mb_substr(trim(preg_replace('/\s+/u', ' ', (string)($curBook['b_description'] ?? ''))), 0, 140, 'UTF-8');
+                $descCur = sanitizeRagDescription((string)($curBook['b_description'] ?? ''), 140);
                 $statusLines[] = "- [현재 고객이 보고 있는 도서]: {$curBook['b_name']} (코드:{$curBook['b_id']}, 저자:{$curBook['b_author']}, 분류:{$curBook['b_category']}, 가격:" . number_format((int)$curBook['b_unitPrice']) . "원, 재고:{$curBook['b_unitsInStock']}권, 소개:{$descCur})";
             }
             mysqli_stmt_close($stmtCur);
@@ -328,7 +478,10 @@ function prepareOllamaChatRequest(string $userMessage, string $systemPrompt, $co
     }
 
     if ($toolContext !== '') {
-        $ragContext .= "\n[실시간 서점 조회 데이터]\n" . $toolContext . "\n";
+        $cleanToolContext = stripInternalProtocolTokens($toolContext);
+        if ($cleanToolContext !== '') {
+            $ragContext .= "\n[실시간 서점 조회 데이터]\n" . $cleanToolContext . "\n";
+        }
     } elseif ($conn) {
         $keywords = extractEnhancedKoreanKeywords($userMessage);
         $sqlWithRating = "SELECT b.b_id, b.b_name, b.b_author, b.b_category, b.b_description, b.b_unitPrice, b.b_unitsInStock, b.b_fileName, rv.avg_rating, rv.rev_cnt FROM book b LEFT JOIN (SELECT b_id, ROUND(AVG(rating), 1) AS avg_rating, COUNT(*) AS rev_cnt FROM book_review GROUP BY b_id) rv ON rv.b_id = b.b_id ORDER BY b.b_unitsInStock DESC, b.b_id ASC";
@@ -372,7 +525,7 @@ function prepareOllamaChatRequest(string $userMessage, string $systemPrompt, $co
             foreach ($books as $b) {
                 $priceStr = number_format((int)$b['b_unitPrice']);
                 $ratingStr = (!empty($b['rev_cnt']) && (int)$b['rev_cnt'] > 0) ? ", 평점:★{$b['avg_rating']}({$b['rev_cnt']}건)" : "";
-                $descSnippet = mb_substr(trim(preg_replace('/\s+/u', ' ', (string)($b['b_description'] ?? ''))), 0, 110, 'UTF-8');
+                $descSnippet = sanitizeRagDescription((string)($b['b_description'] ?? ''), 110);
                 $ragContext .= "- {$b['b_name']} (코드:{$b['b_id']}, 분야:{$b['b_category']}, 저자:{$b['b_author']}, 가격:{$priceStr}원, 재고:{$b['b_unitsInStock']}권{$ratingStr}, 링크:./book.php?id={$b['b_id']}) — 소개: {$descSnippet}\n";
             }
         }
@@ -382,8 +535,8 @@ function prepareOllamaChatRequest(string $userMessage, string $systemPrompt, $co
     }
 
     $toolInstruction = ($toolContext !== '')
-        ? "\n중요: 위 [실시간 서점 조회 데이터]에 있는 정확한 수치·도서명·가격·주문/장바구니 정보만을 근거로 자연스러운 한국어로 요약해 안내하세요. 데이터에 없는 사실이나 임의의 도서·코드를 지어내지 마세요."
-        : "\n중요: 도서를 추천할 때는 반드시 위 [BookMarket 판매 도서 목록]에 있는 정확한 도서명·코드·가격과 링크([도서명](./book.php?id=도서코드))만 사용하고, 목록에 없는 도서나 임의의 코드를 절대 지어내지 마세요.";
+        ? "\n중요: 위 [실시간 서점 조회 데이터]에 기재된 정확한 도서명·도서코드·개별 가격·합계 금액·주문/장바구니 수치를 임의로 암산하거나 변형하지 말고 그대로 인용해 자연스러운 한국어로 요약 안내하세요. 데이터에 없는 사실이나 임의의 도서·코드를 지어내지 마세요. 내부 명령어(__ROADMAP__, action: 등)나 절대 URL(http://localhost/...)은 절대 출력하지 마세요."
+        : "\n중요: 도서를 추천할 때는 반드시 위 [BookMarket 판매 도서 목록]에 있는 정확한 도서명·코드·가격·소개와 링크([《도서명》](./book.php?id=도서코드))만 사용하고, 다른 책의 설명이나 목록에 없는 도서·코드를 절대 지어내지 마세요. 내부 명령어(__ROADMAP__, action: 등)나 절대 URL(http://localhost/...)은 절대 출력하지 마세요.";
 
     $messages = [
         ['role' => 'system', 'content' => trim($systemPrompt) . "\n" . $ragContext . $toolInstruction]
@@ -395,14 +548,14 @@ function prepareOllamaChatRequest(string $userMessage, string $systemPrompt, $co
             $txt = '';
             if (isset($turn['parts'][0]['text'])) $txt = (string)$turn['parts'][0]['text'];
             elseif (isset($turn['content'])) $txt = (string)$turn['content'];
-            $txt = trim(preg_replace('/\s+/u', ' ', strip_tags($txt)));
+            $txt = stripInternalProtocolTokens(trim(preg_replace('/\s+/u', ' ', strip_tags($txt))));
             if ($txt !== '') {
                 if (mb_strlen($txt, 'UTF-8') > 220) $txt = mb_substr($txt, 0, 220, 'UTF-8') . '...';
                 $messages[] = ['role' => $role, 'content' => $txt];
             }
         }
     }
-    $messages[] = ['role' => 'user', 'content' => $userMessage];
+    $messages[] = ['role' => 'user', 'content' => humanizeInternalUserMessage($userMessage)];
 
     return ['messages' => $messages, 'books' => $books];
 }
@@ -447,7 +600,7 @@ function callOllamaLocal($userMessage, $systemPrompt, $conn = null, string $tool
         $rawText = trim((string)($data['message']['content'] ?? $data['response'] ?? ''));
         if ($rawText !== '') {
             if (!$attachRagCard) {
-                return ['reply' => $rawText, 'rich_html' => ''];
+                return ['reply' => sanitizeOllamaReplyLinks($rawText), 'rich_html' => ''];
             }
             return buildOllamaReferencedBooksCard($rawText, $prep['books'], $userMessage);
         }
@@ -525,9 +678,9 @@ function streamOllamaLocal(string $userMessage, string $systemPrompt, $conn = nu
     $fullReply = trim($fullReply);
     if ($fullReply !== '') {
         $finalRichHtml = (string)($metaExtra['rich_html'] ?? '');
-        $finalReply = $fullReply;
+        $finalReply = sanitizeOllamaReplyLinks($fullReply);
         if ($attachRagCard) {
-            $rag = buildOllamaReferencedBooksCard($fullReply, $prep['books'], $userMessage);
+            $rag = buildOllamaReferencedBooksCard($finalReply, $prep['books'], $userMessage);
             $finalReply = $rag['reply'];
             if ($finalRichHtml === '') $finalRichHtml = $rag['rich_html'];
         } elseif ($postActionLinks !== '') {

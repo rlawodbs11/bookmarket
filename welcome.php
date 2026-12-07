@@ -10,7 +10,7 @@
 <head>
     <meta charset="utf-8">
     <title>BookMarket — 당신의 다음 문장을 찾는 서점</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
 </head>
 <body class="d-flex flex-column h-100 bm-home-ai-hub">
     <?php
@@ -32,6 +32,7 @@
             }
         }
         $editorPick = $featuredBooks[0] ?? null;
+        $recentBooks = (isset($conn) && $conn && function_exists('getRecentBooks')) ? getRecentBooks($conn, 5) : [];
     ?>
 
     <main class="flex-grow-1" style="padding-top: 84px;">
@@ -75,6 +76,7 @@
                         <button type="button" class="bm-ai-chip" onclick="heroQuickAsk('내 장바구니 브리핑해줘')">내 장바구니</button>
                         <button type="button" class="bm-ai-chip" onclick="heroQuickAsk('결제 준비해줘')">바로 결제</button>
                         <button type="button" class="bm-ai-chip" onclick="heroQuickAsk('내 주문 배송 상태 조회해줘')">주문·배송 조회</button>
+                        <button type="button" class="bm-ai-chip" onclick="heroQuickAsk('5만원 이내 책 조합')">5만원 도서 조합</button>
                     </div>
 
                     <!-- 인라인 검색/스트리밍 결과 영역 -->
@@ -171,6 +173,37 @@
                                 <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 0.78rem;" onclick="heroQuickAsk('__ADD_CART__:<?php echo htmlspecialchars($fb['b_id'], ENT_QUOTES); ?>')">담기</button>
                             </div>
                         </article>
+                    <?php endforeach; ?>
+                </div>
+            </section>
+            <?php endif; ?>
+
+            <!-- 최근 본 도서 스트립 -->
+            <?php if (!empty($recentBooks)): ?>
+            <section class="pt-5 mt-4 bm-hairline-top">
+                <div class="d-flex justify-content-between align-items-end mb-3">
+                    <div>
+                        <p class="bm-eyebrow mb-1">RECENTLY VIEWED</p>
+                        <h2 class="bm-serif h5 fw-bold mb-0">방금 살펴본 도서</h2>
+                    </div>
+                    <a href="./books.php" class="small fw-semibold text-dark text-decoration-none">더 많은 도서 찾기 &rarr;</a>
+                </div>
+                <div class="row g-3">
+                    <?php foreach ($recentBooks as $rb): ?>
+                        <div class="col-6 col-md-4 col-lg">
+                            <a href="./book.php?id=<?php echo urlencode($rb['b_id']); ?>" class="card h-100 p-3 text-decoration-none book-card bm-frosted-bar">
+                                <div class="text-center mb-2" style="height: 110px;">
+                                    <?php if (!empty($rb['b_fileName']) && file_exists('./uploads/' . $rb['b_fileName'])): ?>
+                                        <img src="./uploads/<?php echo htmlspecialchars($rb['b_fileName']); ?>" alt="<?php echo htmlspecialchars($rb['b_name']); ?>" class="img-fluid rounded" style="max-height: 105px; object-fit: contain;">
+                                    <?php else: ?>
+                                        <div class="h-100 d-flex align-items-center justify-content-center text-muted small">NO COVER</div>
+                                    <?php endif; ?>
+                                </div>
+                                <div class="small fw-bold text-dark text-truncate"><?php echo htmlspecialchars($rb['b_name']); ?></div>
+                                <div class="small text-muted text-truncate"><?php echo htmlspecialchars($rb['b_author']); ?></div>
+                                <div class="small text-danger fw-semibold tabular-nums mt-auto pt-1"><?php echo number_format((int)$rb['b_unitPrice']); ?>원</div>
+                            </a>
+                        </div>
                     <?php endforeach; ?>
                 </div>
             </section>

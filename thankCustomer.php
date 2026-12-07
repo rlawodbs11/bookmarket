@@ -33,16 +33,20 @@
  * ============================================================================
  */
 
-// 세션 시작 및 DB 연결
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+require_once "./dbconn.php";
 if (empty($_SESSION["sessionId"])) {
     header("Location: ./login.php?reason=order&redirect=" . urlencode("./shippingInfo.php"));
     exit;
 }
-require_once "./dbconn.php";
+
+// [보안] 주문 확정은 반드시 POST + CSRF 토큰 검증을 통과해야 실행
+if ($_SERVER["REQUEST_METHOD"] !== "POST" || !verifyCsrfToken($_POST["csrf_token"] ?? "")) {
+    header("Location: ./orderConfirmation.php");
+    exit;
+}
+
 require_once "./deliveryTracker.php";
+require_once "./siteSettings.php";
 ensureDeliveryColumns($conn);
 
 // 세션을 비우기 전에 장바구니 및 배송 정보를 지역 변수로 확보
@@ -51,12 +55,18 @@ $shipping = isset($_SESSION["shipping"]) && is_array($_SESSION["shipping"]) ? $_
 $memberId = !empty($_SESSION["sessionId"]) ? $_SESSION["sessionId"] : null;
 
 // 장바구니가 이미 비어있다면(새로고침 등 비정상 접근 시) 내 주문 내역 또는 도서 목록으로 안전하게 이동
-if (empty($cartList) && empty($shipping)) {
+if (empty($cartList)) {
     if (!empty($memberId)) {
         header("Location: ./myOrders.php");
     } else {
         header("Location: ./books.php");
     }
+    exit;
+}
+
+// 배송지 정보가 누락된 상태라면 배송 정보 입력 단계로 이동
+if (empty($shipping) || empty(trim((string)($shipping["name"] ?? "")))) {
+    header("Location: ./shippingInfo.php");
     exit;
 }
 
@@ -117,7 +127,8 @@ if ($conn && !empty($cartList)) {
         mysqli_stmt_execute($stmtOrder);
         mysqli_stmt_close($stmtOrder);
 
-        // 2) order_item 테이블에 각 도서 품목 INSERT 및 book 테이블 재고 원자적 차감(Race Condition 방어)
+        // 2) order_item 테이블에 각 도서 품목 INSERT 및 book 테이블 최신 가격 조회 + 재고 원자적 차감
+        $stmtBookPrice = mysqli_prepare($conn, "SELECT b_name, b_unitPrice FROM book WHERE b_id = ? LIMIT 1");
         $stmtItem = mysqli_prepare($conn, "INSERT INTO order_item 
             (order_id, b_id, b_name, unit_price, quantity, total_price) 
             VALUES (?, ?, ?, ?, ?, ?)");
@@ -128,11 +139,24 @@ if ($conn && !empty($cartList)) {
             SET b_unitsInStock = b_unitsInStock - ? 
             WHERE b_id = ? AND b_unitsInStock >= ?");
 
+        $verifiedTotalPrice = 0;
         foreach ($cartList as $bId => $item) {
             $qty = max(1, (int)($item["quantity"] ?? 1));
-            $uPrice = (int)($item["unitPrice"] ?? 0);
-            $subTot = $uPrice * $qty;
             $bName = $item["name"] ?? "";
+            $uPrice = (int)($item["unitPrice"] ?? 0);
+
+            // DB 최신 도서명/단가 재조회 (세션 변조/가격 변동 반영)
+            mysqli_stmt_bind_param($stmtBookPrice, "s", $bId);
+            mysqli_stmt_execute($stmtBookPrice);
+            $resBk = mysqli_stmt_get_result($stmtBookPrice);
+            $bkRow = $resBk ? mysqli_fetch_assoc($resBk) : null;
+            if (!$bkRow) {
+                throw new Exception("도서 [{$bId}] 정보를 찾을 수 없어 주문을 완료할 수 없습니다.");
+            }
+            $bName = (string)$bkRow["b_name"];
+            $uPrice = (int)$bkRow["b_unitPrice"];
+            $subTot = $uPrice * $qty;
+            $verifiedTotalPrice += $subTot;
 
             // 품목 저장
             mysqli_stmt_bind_param($stmtItem, "sssiii", $orderId, $bId, $bName, $uPrice, $qty, $subTot);
@@ -148,8 +172,17 @@ if ($conn && !empty($cartList)) {
             }
         }
 
+        mysqli_stmt_close($stmtBookPrice);
         mysqli_stmt_close($stmtItem);
         mysqli_stmt_close($stmtStock);
+
+        // DB 최신 단가 기준 총액 + 공통 배송비 정책(calculateShippingFee)으로 orders.total_price 확정
+        $shipInfo = function_exists('calculateShippingFee') ? calculateShippingFee($conn, $verifiedTotalPrice) : ['fee' => 0, 'label' => '무료배송'];
+        $totalPrice = $verifiedTotalPrice + (int)$shipInfo['fee'];
+        $stmtUpTotal = mysqli_prepare($conn, "UPDATE orders SET total_price = ? WHERE order_id = ?");
+        mysqli_stmt_bind_param($stmtUpTotal, "is", $totalPrice, $orderId);
+        mysqli_stmt_execute($stmtUpTotal);
+        mysqli_stmt_close($stmtUpTotal);
 
         // 모든 쿼리가 성공했으므로 커밋
         mysqli_commit($conn);
@@ -184,7 +217,7 @@ unset($_SESSION["shipping"]);
 <head>
     <meta charset="utf-8">
     <title>주문 완료 - BookMarket</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 </head>
 <body class="d-flex flex-column h-100">

@@ -22,7 +22,7 @@
 
 <?php require_once "./chatbot.php"; ?>
 
-<script src="https://getbootstrap.com/docs/5.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="./js/bootstrap.bundle.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <script src="./script.js"></script>
 </body>

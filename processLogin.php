@@ -29,17 +29,25 @@ if ($_SERVER["REQUEST_METHOD"] !== "POST") {
     exit;
 }
 
-// [보안 검증 1-1] 무차별 대입 공격(Brute Force) 방어 - 계정 잠금 시간 검증
-$lockUntil = $_SESSION['login_lock_until'] ?? 0;
-if (time() < $lockUntil) {
-    $remainMinutes = ceil(($lockUntil - time()) / 60);
-    echo "<script>alert('로그인 5회 연속 실패로 보안 잠금 중입니다.\\n약 {$remainMinutes}분 후에 다시 시도해주세요.'); location.href='./login.php?locked=1';</script>";
+// [보안 검증 1-0] CSRF 토큰 검증 (로그인 CSRF 방어)
+if (!verifyCsrfToken($_POST["csrf_token"] ?? "")) {
+    header("Location: ./login.php?error=csrf");
     exit;
 }
 
 // 사용자가 입력한 아이디와 비밀번호의 앞뒤 공백(trim) 제거
 $id = isset($_POST["id"]) ? trim($_POST["id"]) : "";
 $password = isset($_POST["password"]) ? trim($_POST["password"]) : "";
+
+// [보안 검증 1-1] 무차별 대입 공격(Brute Force) 방어 - DB/IP+계정 기반 잠금 시간 검증 (쿠키 삭제 우회 차단)
+$dbLockUntil = checkRateLimit($conn, 'login', $id);
+$sessLockUntil = (int)($_SESSION['login_lock_until'] ?? 0);
+$lockUntil = max($dbLockUntil, $sessLockUntil);
+if (time() < $lockUntil) {
+    $remainMinutes = ceil(($lockUntil - time()) / 60);
+    echo "<script>alert('로그인 5회 연속 실패로 보안 잠금 중입니다.\\n약 {$remainMinutes}분 후에 다시 시도해주세요.'); location.href='./login.php?locked=1';</script>";
+    exit;
+}
 
 // 아이디나 비밀번호 중 하나라도 비어 있으면 DB 조회 없이 즉시 에러 반환
 if (empty($id) || empty($password)) {
@@ -101,7 +109,8 @@ if ($isAuthenticated) {
     // 로그인과 동시에 CSRF 방어용 토큰을 세션에 미리 생성
     getCsrfToken();
 
-    // 로그인 성공 시 실패 카운트 및 잠금 해제
+    // 로그인 성공 시 DB 및 세션 실패 카운트/잠금 해제
+    clearRateLimit($conn, 'login', $row["id"]);
     unset($_SESSION['login_fail_count']);
     unset($_SESSION['login_lock_until']);
 
@@ -109,12 +118,13 @@ if ($isAuthenticated) {
     header("Location: " . sanitizeInternalRedirect($_POST["redirect"] ?? "", "./welcome.php"));
     exit;
 } else {
-    // [보안 핵심] 실패 카운트 증가 및 지연(sleep) 적용으로 사전 대입 공격 속도 무력화
+    // [보안 핵심] DB/IP+계정 기반 실패 카운트 증가 및 지연(sleep) 적용
     sleep(1); // 1초 지연으로 초당 수백 회 무차별 대입 공격 무력화
-    $_SESSION['login_fail_count'] = ($_SESSION['login_fail_count'] ?? 0) + 1;
+    $rl = recordRateLimitFailure($conn, 'login', $id, 5, 300);
+    $_SESSION['login_fail_count'] = $rl['fail_count'];
 
-    if ($_SESSION['login_fail_count'] >= 5) {
-        $_SESSION['login_lock_until'] = time() + 300; // 5분간 계정 잠금
+    if ($rl['lock_until'] > time()) {
+        $_SESSION['login_lock_until'] = $rl['lock_until'];
         echo "<script>alert('로그인 5회 연속 실패하여 보안상 5분간 로그인이 일시 제한됩니다.'); location.href='./login.php?locked=1';</script>";
         exit;
     }

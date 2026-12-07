@@ -28,9 +28,17 @@ if (session_status() === PHP_SESSION_NONE) {
 // ----------------------------------------------------------------------------
 // [0] MySQL 서버 초기 접속 (데이터베이스가 아직 없을 수 있으므로 DB명 없이 서버에만 먼저 접속)
 // ----------------------------------------------------------------------------
-$db_host = "localhost";
-$db_user = "root";
-$db_pass = "1234";
+require_once __DIR__ . '/env.php';
+$dbConfig = bm_get_db_config();
+$db_host = $dbConfig['host'];
+$db_user = $dbConfig['user'];
+$db_pass = $dbConfig['pass'];
+$db_name = $dbConfig['name'];
+$db_port = $dbConfig['port'];
+
+if (!preg_match('/^[a-zA-Z0-9_]+$/', $db_name)) {
+    die("잘못된 데이터베이스 이름입니다: " . htmlspecialchars($db_name, ENT_QUOTES, 'UTF-8'));
+}
 
 // ----------------------------------------------------------------------------
 // [보안 접근 제어: High-05] DB 구축/초기화 스크립트 무단 호출 방어
@@ -40,7 +48,7 @@ $db_pass = "1234";
 // 3) 이미 구축이 완료된 이후에는 웹 브라우저에서 'admin' 관리자 세션이 있어야만 접근 가능하도록 차단
 $isCli = (php_sapi_name() === 'cli');
 if (!$isCli) {
-    $tempConn = @mysqli_connect($db_host, $db_user, $db_pass, "BookMarketDB");
+    $tempConn = @mysqli_connect($db_host, $db_user, $db_pass, $db_name, $db_port);
     if ($tempConn) {
         $adminCheck = @mysqli_query($tempConn, "SELECT id FROM member WHERE id = 'admin'");
         if ($adminCheck && mysqli_num_rows($adminCheck) > 0) {
@@ -55,7 +63,7 @@ if (!$isCli) {
                 <head>
                     <meta charset='utf-8'>
                     <title>접근 제한 - 403 Forbidden</title>
-                    <link href='https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css' rel='stylesheet'>
+                    <link href='./css/bootstrap.min.css' rel='stylesheet'>
                 </head>
                 <body class='bg-light d-flex align-items-center' style='min-height: 100vh;'>
                     <div class='container' style='max-width: 580px;'>
@@ -82,7 +90,7 @@ if (!$isCli) {
 // ※ 왜 dbconn.php를 바로 쓰지 않고 직접 연결하나요?
 // -> dbconn.php는 'BookMarketDB'가 이미 존재한다고 가정하고 연결하지만, 이 파일은 DB 자체가 아예 없는
 //    최초 상태에서 DB를 새로 만들어야 하므로 DB 이름 없이 MySQL 서버 자체에 먼저 연결합니다.
-$conn = mysqli_connect($db_host, $db_user, $db_pass);
+$conn = mysqli_connect($db_host, $db_user, $db_pass, "", $db_port);
 if (!$conn) {
     die("MySQL 서버 연결 실패: " . mysqli_connect_error());
 }
@@ -93,10 +101,10 @@ mysqli_set_charset($conn, "utf8mb4");
 // [1] 데이터베이스(BookMarketDB) 생성 및 선택
 // ----------------------------------------------------------------------------
 // IF NOT EXISTS: 이미 데이터베이스가 존재하면 에러를 내지 않고 건너뜀
-$sql_db = "CREATE DATABASE IF NOT EXISTS BookMarketDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci";
+$sql_db = "CREATE DATABASE IF NOT EXISTS `{$db_name}` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci";
 mysqli_query($conn, $sql_db);
-// 방금 생성(또는 확인)한 BookMarketDB를 작업 데이터베이스로 선택 (SQL의 USE BookMarketDB 와 동일)
-mysqli_select_db($conn, "BookMarketDB");
+// 방금 생성(또는 확인)한 DB를 작업 데이터베이스로 선택 (SQL의 USE 와 동일)
+mysqli_select_db($conn, $db_name);
 
 // ----------------------------------------------------------------------------
 // [2] 도서 관리 테이블 (book) 생성
@@ -250,6 +258,26 @@ $sql_table_book_review = "CREATE TABLE IF NOT EXISTS book_review (
 ) DEFAULT CHARSET=utf8mb4";
 mysqli_query($conn, $sql_table_book_review);
 
+// [8-3] DB/IP 기반 보안 레이트 리밋(무차별 대입 공격 방어) 테이블 생성
+$sql_table_rate_limit = "CREATE TABLE IF NOT EXISTS security_rate_limit (
+    action_key VARCHAR(128) NOT NULL PRIMARY KEY,
+    fail_count INT NOT NULL DEFAULT 0,
+    lock_until INT NOT NULL DEFAULT 0,
+    updated_at INT NOT NULL DEFAULT 0
+) DEFAULT CHARSET=utf8mb4";
+mysqli_query($conn, $sql_table_rate_limit);
+
+// [8-4] 회원 찜하기(위시리스트) 테이블 생성
+$sql_table_wishlist = "CREATE TABLE IF NOT EXISTS wishlist (
+    w_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    member_id VARCHAR(50) NOT NULL,
+    b_id VARCHAR(50) NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_member_book (member_id, b_id),
+    INDEX idx_wishlist_member (member_id)
+) DEFAULT CHARSET=utf8mb4";
+mysqli_query($conn, $sql_table_wishlist);
+
 require_once "./model.php";
 if (function_exists("seedDefaultBookReviewsIfEmpty")) {
     seedDefaultBookReviewsIfEmpty($conn);
@@ -335,6 +363,24 @@ foreach ($sampleBooks as $b) {
     }
 }
 
+// [6-1] 저장된 도서 카탈로그 시드(database/book_catalog_seed.sql) 자동 복원
+// 다른 PC/노트북으로 이전 후 createTable.php를 최초 실행할 때 기본 3권만 있으면 38권 카탈로그를 자동 임포트합니다.
+$seedSqlPath = __DIR__ . '/database/book_catalog_seed.sql';
+$cntRes = mysqli_query($conn, "SELECT COUNT(*) AS cnt FROM book");
+$currentBookCount = $cntRes ? (int)mysqli_fetch_assoc($cntRes)['cnt'] : 0;
+if ($currentBookCount <= 3 && is_file($seedSqlPath) && is_readable($seedSqlPath)) {
+    $seedSql = file_get_contents($seedSqlPath);
+    if ($seedSql !== false && trim($seedSql) !== '') {
+        if (mysqli_multi_query($conn, $seedSql)) {
+            do {
+                if ($r = mysqli_store_result($conn)) {
+                    mysqli_free_result($r);
+                }
+            } while (mysqli_more_results($conn) && mysqli_next_result($conn));
+        }
+    }
+}
+
 // ----------------------------------------------------------------------------
 // [7] 샘플 관리자(admin) 계정 생성 및 비밀번호 해시 암호화 적용
 // ----------------------------------------------------------------------------
@@ -343,17 +389,29 @@ foreach ($sampleBooks as $b) {
 //    만약 이전 버전에서 평문 '1234'로 저장된 계정이 있다면 즉시 안전한 해시값으로 UPDATE 마이그레이션합니다.
 $checkAdmin = mysqli_query($conn, "SELECT id, password FROM member WHERE id = 'admin'");
 if (mysqli_num_rows($checkAdmin) === 0) {
+    $adminInitPass = bm_env('BM_ADMIN_PASS', '');
+    if ($adminInitPass === '') {
+        die("초기 관리자 비밀번호(BM_ADMIN_PASS)가 설정되지 않았습니다. .env 파일 또는 환경변수에 BM_ADMIN_PASS를 설정한 뒤 다시 실행하세요.");
+    }
     $now = date("Y/m/d H:i:s");
-    $adminHashedPw = password_hash("1234", PASSWORD_DEFAULT);
-    $insertAdmin = "INSERT INTO member (id, password, name, gender, birth, mail, phone, address, regist_day)
-                    VALUES ('admin', '{$adminHashedPw}', '관리자', '남', '1990/01/01', 'admin@bookmarket.com', '010-1234-5678', '서울특별시 강남구', '{$now}')";
-    mysqli_query($conn, $insertAdmin);
+    $adminHashedPw = password_hash($adminInitPass, PASSWORD_DEFAULT);
+    $stmtAdmin = mysqli_prepare($conn, "INSERT INTO member (id, password, name, gender, birth, mail, phone, address, regist_day) VALUES ('admin', ?, '관리자', '남', '1990/01/01', 'admin@bookmarket.com', '010-1234-5678', '서울특별시 강남구', ?)");
+    if ($stmtAdmin) {
+        mysqli_stmt_bind_param($stmtAdmin, "ss", $adminHashedPw, $now);
+        mysqli_stmt_execute($stmtAdmin);
+        mysqli_stmt_close($stmtAdmin);
+    }
 } else {
     $adminRow = mysqli_fetch_assoc($checkAdmin);
-    // 기존에 평문 '1234'로 저장되어 있다면 해시로 즉시 업그레이드
-    if ($adminRow && $adminRow["password"] === "1234") {
-        $adminHashedPw = password_hash("1234", PASSWORD_DEFAULT);
-        mysqli_query($conn, "UPDATE member SET password = '{$adminHashedPw}' WHERE id = 'admin'");
+    // 기존에 평문으로 저장되어 있다면 해시로 즉시 업그레이드
+    if ($adminRow && empty(password_get_info((string)$adminRow["password"])['algo'])) {
+        $adminHashedPw = password_hash((string)$adminRow["password"], PASSWORD_DEFAULT);
+        $stmtUpdAdmin = mysqli_prepare($conn, "UPDATE member SET password = ? WHERE id = 'admin'");
+        if ($stmtUpdAdmin) {
+            mysqli_stmt_bind_param($stmtUpdAdmin, "s", $adminHashedPw);
+            mysqli_stmt_execute($stmtUpdAdmin);
+            mysqli_stmt_close($stmtUpdAdmin);
+        }
     }
 }
 
@@ -475,7 +533,7 @@ if (mysqli_num_rows($checkOrders) === 0) {
     <meta charset="utf-8">
     <title>테이블 생성 - BookMarket</title>
     <!-- Bootstrap 5.3 CSS 로드 -->
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
 </head>
 <body class="d-flex flex-column h-100">
     <!-- 상단 공통 네비게이션 바 포함 -->

@@ -39,7 +39,7 @@ $alertError = "";
 if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["action"]) && $_POST["action"] === "update_status") {
     // [보안 핵심] CSRF 토큰 검증: 악의적인 외부 사이트로부터의 강제 주문 상태 조작 공격 차단
     if (!verifyCsrfToken($_POST["csrf_token"] ?? "")) {
-        echo "<script>alert('잘못된 요청입니다(CSRF 토큰 오류).'); history.back();</script>";
+        echo "<script>alert('유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.'); history.back();</script>";
         exit;
     }
 

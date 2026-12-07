@@ -35,12 +35,15 @@
 #chatbot-launcher:hover { transform: scale(1.06); background: #D94E28; border-color: #D94E28; }
 #chatbot-launcher svg { width: 26px; height: 26px; }
 
-/* 챗봇 모달 윈도우 */
+/* 챗봇 모달 윈도우 (반투명 트레싱지 글래스 효과) */
 #chatbot-window {
     position: fixed; bottom: 96px; right: 24px; width: 380px; height: 520px;
-    max-width: calc(100vw - 32px); max-height: calc(100vh - 120px); background: #FFFFFF;
-    border-radius: 4px; box-shadow: 0 14px 38px rgba(20, 20, 19, 0.22); display: none; flex-direction: column;
-    overflow: hidden; z-index: 1050; border: 1px solid #141413; animation: chatbotSlideUp 0.25s ease-out;
+    max-width: calc(100vw - 32px); max-height: calc(100vh - 120px);
+    background: rgba(250, 248, 244, 0.84);
+    -webkit-backdrop-filter: saturate(160%) blur(18px);
+    backdrop-filter: saturate(160%) blur(18px);
+    border-radius: 16px; box-shadow: 0 18px 46px rgba(20, 20, 19, 0.22); display: none; flex-direction: column;
+    overflow: hidden; z-index: 1050; border: 1px solid rgba(20, 20, 19, 0.82); animation: chatbotSlideUp 0.25s ease-out;
 }
 @keyframes chatbotSlideUp {
     from { opacity: 0; transform: translateY(20px); }
@@ -48,37 +51,37 @@
 }
 
 /* 챗봇 헤더 */
-.chatbot-header { background: #141413; color: #F6F3EC; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; }
+.chatbot-header { background: rgba(20, 20, 19, 0.92); color: #F6F3EC; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; }
 .chatbot-header-title { font-size: 0.95rem; font-weight: bold; display: flex; align-items: center; gap: 8px; }
 
 /* 하이브리드 엔진 모드 셀렉터 바 */
-.chatbot-mode-bar { background: #FAF8F4; border-bottom: 1px solid #DDD7CC; padding: 6px 12px; display: flex; align-items: center; justify-content: space-between; font-size: 0.78rem; color: #5C5852; }
-.chatbot-mode-select { font-size: 0.76rem; padding: 2px 6px; border-radius: 2px; border: 1px solid #DDD7CC; background-color: #FFFFFF; color: #141413; outline: none; cursor: pointer; }
+.chatbot-mode-bar { background: rgba(250, 248, 244, 0.62); border-bottom: 1px solid #DDD7CC; padding: 6px 12px; display: flex; align-items: center; justify-content: space-between; font-size: 0.78rem; color: #5C5852; }
+.chatbot-mode-select { font-size: 0.76rem; padding: 2px 8px; border-radius: 8px; border: 1px solid #DDD7CC; background-color: #FFFFFF; color: #141413; outline: none; cursor: pointer; }
 
 /* 메시지 영역 */
-.chatbot-body { flex: 1; padding: 16px; overflow-y: auto; background-color: #FAF8F4; display: flex; flex-direction: column; gap: 12px; }
-.chat-msg { max-width: 82%; padding: 10px 14px; border-radius: 3px; font-size: 0.9rem; line-height: 1.45; word-break: break-word; }
-.chat-msg.bot { align-self: flex-start; background: #FFFFFF; color: #141413; border: 1px solid #DDD7CC; }
-.chat-msg.user { align-self: flex-end; background: #141413; color: #F6F3EC; }
+.chatbot-body { flex: 1; padding: 16px; overflow-y: auto; background-color: rgba(250, 248, 244, 0.48); display: flex; flex-direction: column; gap: 12px; }
+.chat-msg { max-width: 82%; padding: 10px 14px; border-radius: 14px; font-size: 0.9rem; line-height: 1.45; word-break: break-word; }
+.chat-msg.bot { align-self: flex-start; background: rgba(255, 255, 255, 0.88); color: #141413; border: 1px solid #DDD7CC; border-bottom-left-radius: 4px; }
+.chat-msg.user { align-self: flex-end; background: #141413; color: #F6F3EC; border-bottom-right-radius: 4px; }
 
 /* 빠른 질문 칩 */
-.chatbot-quick-chips { padding: 8px 12px; background: #FFFFFF; border-top: 1px solid #DDD7CC; display: flex; gap: 6px; overflow-x: auto; white-space: nowrap; }
-.chatbot-chip { font-size: 0.76rem; padding: 4px 10px; border-radius: 2px; background: #FAF8F4; color: #141413; border: 1px solid #DDD7CC; cursor: pointer; transition: all 0.15s; }
+.chatbot-quick-chips { padding: 8px 12px; background: rgba(255, 255, 255, 0.72); border-top: 1px solid #DDD7CC; display: flex; gap: 6px; overflow-x: auto; white-space: nowrap; }
+.chatbot-chip { font-size: 0.76rem; padding: 4px 11px; border-radius: 999px; background: #FAF8F4; color: #141413; border: 1px solid #DDD7CC; cursor: pointer; transition: all 0.15s; }
 .chatbot-chip:hover { background: #141413; color: #F6F3EC; border-color: #141413; }
 
 /* 말풍선 내부 인터랙티브 액션 버튼 */
 .chatbot-action-btn {
-    display: inline-flex; align-items: center; gap: 4px; margin: 4px 4px 2px 0; padding: 4px 10px;
-    font-size: 0.78rem; font-weight: 600; border-radius: 2px; border: 1px solid #D94E28;
+    display: inline-flex; align-items: center; gap: 4px; margin: 4px 4px 2px 0; padding: 4px 11px;
+    font-size: 0.78rem; font-weight: 600; border-radius: 999px; border: 1px solid #D94E28;
     background: #FAF8F4; color: #D94E28; cursor: pointer; transition: all 0.15s ease;
 }
 .chatbot-action-btn:hover { background: #D94E28; color: #FFFFFF; border-color: #D94E28; }
 
 /* 리치 카드 UI */
-.bm-concierge-card { margin: 6px 0 8px 0; border: 1px solid #DDD7CC; border-radius: 2px; background: #FAF8F4; overflow: hidden; font-size: 0.78rem; }
+.bm-concierge-card { margin: 6px 0 8px 0; border: 1px solid #DDD7CC; border-radius: 12px; background: #FAF8F4; overflow: hidden; font-size: 0.78rem; }
 .bm-concierge-card-hdr { background: #ECE7DC; color: #141413; padding: 6px 10px; display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; }
 .bm-concierge-row { display: flex; gap: 8px; padding: 8px 10px; border-bottom: 1px dashed #DDD7CC; align-items: center; background: #FFFFFF; }
-.bm-concierge-thumb, .bm-concierge-thumb-empty { width: 42px; height: 58px; border-radius: 2px; flex-shrink: 0; }
+.bm-concierge-thumb, .bm-concierge-thumb-empty { width: 42px; height: 58px; border-radius: 6px; flex-shrink: 0; }
 .bm-concierge-thumb { object-fit: cover; border: 1px solid #DDD7CC; }
 .bm-concierge-thumb-empty { background: #ECE7DC; display: flex; align-items: center; justify-content: center; }
 .bm-concierge-info { min-width: 0; flex: 1; line-height: 1.35; }
@@ -91,11 +94,11 @@
 .bm-roadmap-arrow { text-align: center; font-size: 0.72rem; color: #5C5852; background: #FAF8F4; line-height: 1.2; padding: 2px 0; }
 
 /* 입력 영역 */
-.chatbot-footer { padding: 10px 12px; background: #FFFFFF; border-top: 1px solid #DDD7CC; }
+.chatbot-footer { padding: 10px 12px; background: rgba(255, 255, 255, 0.78); border-top: 1px solid #DDD7CC; }
 .chatbot-footer form { display: flex; gap: 8px; }
-.chatbot-input { flex: 1; border: 1px solid #DDD7CC; border-radius: 2px; padding: 8px 12px; font-size: 0.9rem; outline: none; }
+.chatbot-input { flex: 1; border: 1px solid #DDD7CC; border-radius: 9px; padding: 8px 12px; font-size: 0.9rem; outline: none; }
 .chatbot-input:focus { border-color: #141413; }
-.chatbot-send-btn { border-radius: 2px; padding: 8px 16px; border: none; background: #D94E28; color: #FFFFFF; font-size: 0.9rem; font-weight: 600; cursor: pointer; transition: background 0.15s; }
+.chatbot-send-btn { border-radius: 9px; padding: 8px 16px; border: none; background: #D94E28; color: #FFFFFF; font-size: 0.9rem; font-weight: 600; cursor: pointer; transition: background 0.15s; }
 .chatbot-send-btn:hover { background: #BC3F1D; }
 
 /* 타이핑 인디케이터 */
@@ -118,16 +121,17 @@
         <div class="chatbot-header-title">
             <span>🤖</span>
             <span>북마켓 챗봇</span>
-            <span class="badge bg-light text-primary" style="font-size: 0.65rem; padding: 2px 6px;">Local LLM</span>
+            <span class="badge" style="background: rgba(246,243,236,0.16); color: #F6F3EC; font-size: 0.65rem; padding: 2px 6px; border: 1px solid rgba(246,243,236,0.28);">AI Concierge</span>
         </div>
         <button type="button" class="btn-close btn-close-white btn-sm" aria-label="닫기" onclick="toggleChatbot()"></button>
     </div>
 
-    <!-- 로컬 LLM 모드 표시 바 -->
+    <!-- AI 엔진 모드 표시 바 -->
     <div class="chatbot-mode-bar">
         <span><i class="bi bi-cpu me-1"></i>AI 엔진:</span>
         <select id="chatbot-mode-select" class="chatbot-mode-select" onchange="handleModeChange(this.value)">
-            <option value="ollama" selected>🤖 로컬 LLM (Ollama · 자동 메모리 해제)</option>
+            <option value="local" selected>🏠 기본 로컬 AI 엔진 (초고속)</option>
+            <option value="ollama">🤖 로컬 LLM (Ollama 서버 실행 시)</option>
         </select>
     </div>
 
@@ -222,13 +226,15 @@ function handleChatbotAction(actionType, actionVal) {
     }
 }
 
-// [엔진 모드 초기화] 페이지 로드 시 챗봇 엔진을 'ollama'로 고정하고 기존 커스텀 UI 저장값을 정리합니다.
+// [엔진 모드 초기화] 기본값은 빠른 PHP 로컬 엔진('local')이며, 사용자가 선택한 경우에만 저장값을 유지합니다.
 function initBookMarketChatbotState() {
-    localStorage.setItem('bookmarket_chatbot_mode', 'ollama');
+    const savedMode = localStorage.getItem('bookmarket_chatbot_mode');
+    const mode = (savedMode === 'ollama' || savedMode === 'local') ? savedMode : 'local';
+    localStorage.setItem('bookmarket_chatbot_mode', mode);
     localStorage.removeItem('bookmarket_custom_ui');
     const modeSelect = document.getElementById('chatbot-mode-select');
     if (modeSelect) {
-        modeSelect.value = 'ollama';
+        modeSelect.value = mode;
     }
 }
 if (document.readyState === 'loading') {
@@ -261,25 +267,77 @@ function quickAsk(questionText) {
     handleChatSubmit(new Event('submit'));
 }
 
+function bmFriendlyPageLabel(stringUrl) {
+    const map = {
+        'cart.php': '장바구니',
+        'books.php': '도서 목록',
+        'myorders.php': '내 주문 조회',
+        'trackdelivery.php': '배송 조회',
+        'qnalist.php': 'Q&A 게시판',
+        'qnawrite.php': 'Q&A 문의',
+        'boardlist.php': '자유 게시판',
+        'login.php': '로그인',
+        'addmember.php': '회원가입',
+        'findpassword.php': '비밀번호 찾기',
+        'updatemember.php': '회원 정보 수정',
+        'welcome.php': '홈',
+        'book.php': '도서 상세 보기',
+        'wishlist.php': '찜 목록'
+    };
+    const lower = String(stringUrl || '').toLowerCase();
+    for (const [k, v] of Object.entries(map)) {
+        if (lower.includes(k)) return v;
+    }
+    return '페이지 바로가기';
+}
+
 // [AI 응답 마크다운 변환 및 XSS 방어 함수]
 // 1) &, <, > 문자를 HTML 엔티티로 먼저 치환하여 악성 스크립트 삽입(XSS)을 차단합니다.
 // 2) [보안 개선] action: 버튼(화이트리스트 영숫자)과 안전한 URL(http, https, ./, /)만 허용합니다.
-function formatBotReply(text) {
+function formatBotReply(text, isStreaming = false) {
     if (!text) return '';
-    let formatted = text
+    let raw = String(text);
+    if (isStreaming) {
+        // 스트리밍 도중 아직 닫히지 않은 꼬리 내부 토큰 조각([__ROAD..., action:...)이 깜빡이지 않도록 보류
+        raw = raw
+            .replace(/[\[\(]?\\?\s*(?:__(?:ADD|ORDER|PREPARE|CONFIRM|SYNC|BUDGET|ROADMAP|WEATHER|EXT|REQUEST)[A-Z0-9_:\-\\]*|action:[a-z0-9_:\-\\]*)$/i, '')
+            .replace(/\\$/, '');
+    }
+    let formatted = raw
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/\\([\[\]\(\)_])/g, '$1')
+        .replace(/https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/bookmarket\/([a-zA-Z0-9_\-]+\.php(?:\?(?:[a-zA-Z0-9_=&%\-\.]|&amp;)*)?)/gi, './$1')
+        // 내부 명령 프로토콜([__ROADMAP:human__], __ADD_BUNDLE__:... 등) 먼저 제거 후 볼드 변환
+        .replace(/[\[\(]?\s*__(?:ADD_CART|ORDER_NOW|PREPARE_CHECKOUT|CONFIRM_CHECKOUT|ADD_BUNDLE|SYNC_COVERS|BUDGET|ROADMAP|WEATHER|EXT_SEARCH|REQUEST_BOOK)(?::[a-zA-Z0-9_\-]+)?__(?::[a-zA-Z0-9_\-]+)?\s*[\]\)]?/gi, '')
         .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        .replace(/__(.*?)__/g, '<strong>$1</strong>')
         .replace(/\*(.*?)\*/g, '<em>$1</em>')
         // 안전한 화이트리스트 인앱 액션 버튼 치환
-        .replace(/\[([^\]]+)\]\(action:([a-z_]+):([a-zA-Z0-9_\-]+)\)/g, '<button type="button" class="chatbot-action-btn" onclick="handleChatbotAction(\'$2\', \'$3\')">$1</button>')
+        .replace(/\[([^\]]+)\]\(action:([a-z_]+):([a-zA-Z0-9_\-]+)\)/g, (_, label, actType, actVal) => {
+            const allowedActions = new Set(['add_cart', 'order_now', 'add_bundle', 'budget', 'roadmap', 'weather', 'ext_search', 'request_book', 'prepare_checkout', 'sync_covers']);
+            if (!allowedActions.has(actType)) return '';
+            return `<button type="button" class="chatbot-action-btn" onclick="handleChatbotAction('${actType}', '${actVal}')">${label}</button>`;
+        })
+        // 깨지거나 비정상적인 내부 action:/명령 프로토콜 텍스트가 화면에 노출되지 않도록 제거
+        .replace(/[\[\(]\s*action:[a-z_]+(?::[a-zA-Z0-9_\-]+)*\s*[\]\)]/gi, '')
+        .replace(/\baction:[a-z_]+:[a-zA-Z0-9_\-]+/gi, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        // [./cart.php] 또는 [cart.php] 같이 괄호 URL 없이 대괄호만 있는 패턴 -> 친절한 한글 링크 치환
+        .replace(/\[(?:\.\/)?((?:cart|books|myOrders|trackDelivery|qnaList|qnaWrite|boardList|login|addMember|findPassword|updateMember|welcome|book)\.php(?:\?(?:[a-zA-Z0-9_=&%\-\.]|&amp;)*)?)\](?!\()/gi, (_, filePath) => {
+            const safeHref = filePath.startsWith('./') ? filePath : './' + filePath;
+            return `<a href="${safeHref}" class="fw-bold text-primary text-decoration-underline">${bmFriendlyPageLabel(safeHref)}</a>`;
+        })
         // 화이트리스트 URL 검증: http://, https://, ./, / 로 시작하는 안전한 링크만 <a> 태그로 치환 (내부 ./ 링크는 현재 창에서 즉시 이동)
         .replace(/\[(.*?)\]\(((?:https?:\/\/|\.\/|\/)(?:[a-zA-Z0-9_\-\.\/\?=&%#+]|&amp;)+)\)/gi, (_, label, safeUrl) => {
             const isInternal = safeUrl.startsWith('./') || safeUrl.startsWith('/');
             const targetAttr = isInternal ? '' : ' target="_blank" rel="noopener noreferrer"';
-            return `<a href="${safeUrl}" class="fw-bold text-primary text-decoration-underline"${targetAttr}>${label}</a>`;
+            const cleanLabel = /\.php(?:\b|\?)/i.test(label) ? bmFriendlyPageLabel(safeUrl) : label;
+            return `<a href="${safeUrl}" class="fw-bold text-primary text-decoration-underline"${targetAttr}>${cleanLabel}</a>`;
         })
-        // Ollama가 마크다운 없이 일반 텍스트로 출력한 안전한 내부 경로(./book.php?id=ISBN... 등)도 클릭 이동 링크로 자동 변환
-        .replace(/(^|[\s(>])(\.\/(?:book\.php\?id=[a-zA-Z0-9_\-]+|books\.php|cart\.php|qnaList\.php|qnaWrite\.php|boardList\.php|myOrders\.php|login\.php|addMember\.php|welcome\.php))/g, '$1<a href="$2" class="fw-bold text-primary text-decoration-underline">$2</a>')
+        // Ollama가 마크다운 없이 일반 텍스트로 출력한 안전한 내부 경로(./book.php?id=ISBN... 등)도 친절한 한글 링크로 자동 변환
+        .replace(/(^|[\s(>])(\.\/(?:book\.php\?id=[a-zA-Z0-9_\-]+|books\.php|cart\.php|qnaList\.php|qnaWrite\.php|boardList\.php|myOrders\.php|trackDelivery\.php|login\.php|addMember\.php|findPassword\.php|updateMember\.php|welcome\.php))/gi, (_, prefix, path) => {
+            return `${prefix}<a href="${path}" class="fw-bold text-primary text-decoration-underline">${bmFriendlyPageLabel(path)}</a>`;
+        })
         .replace(/\n/g, '<br>');
     return formatted;
 }
@@ -387,7 +445,7 @@ window.bmRunChatExchange = async function (opts) {
                     }
                 } else if (ev.type === 'token' && ev.text) {
                     accText += ev.text;
-                    textSlot.innerHTML = formatBotReply(accText);
+                    textSlot.innerHTML = formatBotReply(accText, true);
                     if (messagesEl) messagesEl.scrollTop = messagesEl.scrollHeight;
                 } else if (ev.type === 'done') {
                     doneEvent = ev;
@@ -418,8 +476,9 @@ window.bmRunChatExchange = async function (opts) {
             }
             if (messagesEl) messagesEl.scrollTop = messagesEl.scrollHeight;
 
+            const cleanHistReply = finalReply.replace(/\[[^\]]*\]\(\s*action:[^)]*\)/gi, '').trim();
             historyArr.push({ role: 'user', parts: [{ text: opts.displayMsg || opts.msg }] });
-            historyArr.push({ role: 'model', parts: [{ text: finalReply }] });
+            historyArr.push({ role: 'model', parts: [{ text: cleanHistReply }] });
             if (typeof finalEv.redirect_url === 'string' && finalEv.redirect_url.startsWith('./')) {
                 setTimeout(() => { window.location.href = finalEv.redirect_url; }, 500);
             }
@@ -436,8 +495,9 @@ window.bmRunChatExchange = async function (opts) {
         const botReply = data.reply || '답변을 불러오지 못했습니다.';
         appendChatBubble(messagesEl, 'bot', botReply, data.engine_label || '🏠 로컬 지능형 엔진', data.rich_html || '');
 
+        const cleanHistBotReply = botReply.replace(/\[[^\]]*\]\(\s*action:[^)]*\)/gi, '').trim();
         historyArr.push({ role: 'user', parts: [{ text: opts.displayMsg || opts.msg }] });
-        historyArr.push({ role: 'model', parts: [{ text: botReply }] });
+        historyArr.push({ role: 'model', parts: [{ text: cleanHistBotReply }] });
 
         if (typeof data.redirect_url === 'string' && data.redirect_url.startsWith('./')) {
             setTimeout(() => { window.location.href = data.redirect_url; }, 500);

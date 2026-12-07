@@ -26,12 +26,16 @@
     }
     require_once __DIR__ . "/siteSettings.php";
     $siteNoticeBanner = trim(getSiteSetting($conn ?? null, 'notice_banner', ''));
+    $wishlistCount = 0;
+    if (!empty($sessionId) && isset($conn) && $conn && function_exists('getUserWishlistIds')) {
+        $wishlistCount = count(getUserWishlistIds($conn, (string)$sessionId));
+    }
 ?>
 <!-- BookMarket 공식 에디토리얼 디자인 (Noto Serif KR + Pretendard + Warm Ivory) -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;700&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css">
-<link rel="stylesheet" href="./theme.css">
+<link rel="stylesheet" href="./theme.css?v=<?php echo @filemtime(__DIR__ . '/theme.css') ?: '1'; ?>">
 <header>
     <nav class="navbar navbar-expand-lg navbar-light fixed-top bm-editorial-nav">
         <div class="container">
@@ -77,6 +81,11 @@
                             <span class="navbar-text small fw-semibold" style="color: #141413;">
                                 <?php echo htmlspecialchars($sessionName); ?>님
                             </span>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="./wishlist.php">
+                                찜 목록<span id="nav-wishlist-badge" class="badge rounded-pill bg-danger ms-1 <?php echo $wishlistCount > 0 ? '' : 'd-none'; ?>"><?php echo $wishlistCount; ?></span>
+                            </a>
                         </li>
                         <li class="nav-item"><a class="nav-link fw-semibold" href="./myOrders.php">내 주문</a></li>
                         <li class="nav-item"><a class="nav-link" href="./trackDelivery.php">배송 조회</a></li>

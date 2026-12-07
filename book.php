@@ -39,6 +39,14 @@
     // 관리자 도서 삭제 시 위조된 요청(CSRF)을 막기 위해 세션 기반 보안 토큰 발급
     $csrfToken = getCsrfToken();
 
+    // 최근 본 도서 기록 (세션 + 쿠키) 및 현재 회원 찜 여부 확인
+    if (function_exists('recordRecentBook')) {
+        recordRecentBook($id);
+    }
+    $isWishlisted = (!empty($_SESSION["sessionId"]) && $conn && function_exists('getUserWishlistIds'))
+        ? isset(getUserWishlistIds($conn, (string)$_SESSION["sessionId"])[$id])
+        : false;
+
     // 해당 도서에 등록된 Q&A 문의 목록 조회 (최신순 10건)
     $bookQnas = [];
     if (!empty($id) && $conn) {
@@ -64,7 +72,7 @@
 <head>
     <meta charset="utf-8">
     <title><?php echo $book ? htmlspecialchars($book["name"]) : "도서 정보"; ?> - BookMarket</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <style>
         .star-picker-btn { background: transparent; border: none; padding: 0 2px; font-size: 1.45rem; color: #cbd5e1; cursor: pointer; transition: transform 0.12s ease, color 0.12s ease; }
@@ -72,7 +80,7 @@
         .star-picker-btn:hover { transform: scale(1.15); }
         .review-bar-track { height: 8px; background-color: #e2e8f0; border-radius: 999px; overflow: hidden; }
         .review-bar-fill { height: 100%; background-color: #f59e0b; border-radius: 999px; transition: width 0.3s ease; }
-        .ai-summary-box { background: linear-gradient(135deg, rgba(13, 110, 253, 0.06), rgba(111, 66, 193, 0.06)); border: 1px solid rgba(13, 110, 253, 0.22); border-radius: 12px; }
+        .ai-summary-box { background: var(--bm-paper, #FAF8F4); border: 1px solid var(--bm-border, #DDD7CC); border-left: 3px solid var(--bm-primary, #D94E28); border-radius: 12px; }
     </style>
 </head>
 <body class="d-flex flex-column h-100">
@@ -180,6 +188,13 @@
                                         장바구니 담기
                                     </button>
 
+                                    <button type="button"
+                                            id="detail-wishlist-btn"
+                                            class="btn <?php echo $isWishlisted ? 'btn-outline-primary' : 'btn-outline-secondary'; ?> px-3 py-2"
+                                            onclick="toggleDetailWishlist('<?php echo htmlspecialchars($id, ENT_QUOTES); ?>', this)">
+                                        <i class="bi <?php echo $isWishlisted ? 'bi-heart-fill text-danger' : 'bi-heart'; ?> me-1"></i>
+                                        <span><?php echo $isWishlisted ? '찜한 도서' : '찜하기'; ?></span>
+                                    </button>
                                     <a href="./cart.php" class="btn btn-warning px-3 py-2">
                                         장바구니 확인
                                     </a>
@@ -499,7 +514,7 @@
          */
         function handleBuyNow(bookId, bookName) {
             const q = getSelectedQuantity();
-            location.href = './addCart.php?id=' + encodeURIComponent(bookId) + '&quantity=' + encodeURIComponent(q) + '&buy_now=1';
+            submitPostAction('./addCart.php', { id: bookId, quantity: q, buy_now: '1', csrf_token: csrfToken });
         }
 
         /**
@@ -514,16 +529,21 @@
                     html: `<strong>${bookName}</strong> (${q}권)<br>장바구니에 담으시겠습니까?`,
                     icon: 'question',
                     showCancelButton: true,
-                    confirmButtonColor: '#0dcaf0',
+                    confirmButtonColor: '#141413',
                     cancelButtonColor: '#6c757d',
                     confirmButtonText: '장바구니로 이동',
                     cancelButtonText: '쇼핑 계속하기'
                 }).then((result) => {
                     if (result.isConfirmed) {
-                        location.href = './addCart.php?id=' + encodeURIComponent(bookId) + '&quantity=' + encodeURIComponent(q);
+                        submitPostAction('./addCart.php', { id: bookId, quantity: q, csrf_token: csrfToken });
                     } else if (result.dismiss === Swal.DismissReason.cancel) {
                         // 비동기로 장바구니에만 추가하고 상단 장바구니 배지를 즉시 동기화
-                        fetch('./addCart.php?id=' + encodeURIComponent(bookId) + '&quantity=' + encodeURIComponent(q) + '&format=json')
+                        const body = new URLSearchParams({ id: bookId, quantity: String(q), format: 'json', csrf_token: csrfToken });
+                        fetch('./addCart.php', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+                            body: body.toString()
+                        })
                             .then((r) => r.json())
                             .then((res) => {
                                 if (res && typeof res.cart_total_count === 'number' && typeof window.bmUpdateNavbarCartBadge === 'function') {
@@ -541,7 +561,7 @@
                 });
             } else {
                 if (confirm(`'${bookName}' (${q}권)을 장바구니에 담으시겠습니까?`)) {
-                    location.href = './addCart.php?id=' + encodeURIComponent(bookId) + '&quantity=' + encodeURIComponent(q);
+                    submitPostAction('./addCart.php', { id: bookId, quantity: q, csrf_token: csrfToken });
                 }
             }
         }
@@ -551,6 +571,44 @@
          */
         function addToCartConfirm(bookId, bookName) {
             handleAddToCart(bookId, bookName);
+        }
+
+        async function toggleDetailWishlist(bookId, btn) {
+            const fd = new FormData();
+            fd.append('b_id', bookId);
+            fd.append('csrf_token', csrfToken);
+            try {
+                const res = await fetch('./toggleWishlist.php', {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    body: fd
+                });
+                const data = await res.json();
+                if (data.need_login && data.login_url) {
+                    if (confirm('찜하기 기능은 로그인 후 이용할 수 있습니다. 로그인 페이지로 이동할까요?')) {
+                        window.location.href = data.login_url + '?redirect=' + encodeURIComponent('./book.php?id=' + bookId);
+                    }
+                    return;
+                }
+                if (!data.success) {
+                    alert(data.message || '처리에 실패했습니다.');
+                    return;
+                }
+                btn.classList.toggle('btn-outline-primary', data.wishlisted);
+                btn.classList.toggle('btn-outline-secondary', !data.wishlisted);
+                const icon = btn.querySelector('i');
+                const label = btn.querySelector('span');
+                if (icon) icon.className = data.wishlisted ? 'bi bi-heart-fill text-danger me-1' : 'bi bi-heart me-1';
+                if (label) label.textContent = data.wishlisted ? '찜한 도서' : '찜하기';
+
+                const navBadge = document.getElementById('nav-wishlist-badge');
+                if (navBadge && typeof data.count === 'number') {
+                    navBadge.textContent = String(data.count);
+                    navBadge.classList.toggle('d-none', data.count <= 0);
+                }
+            } catch (e) {
+                alert('네트워크 오류가 발생했습니다.');
+            }
         }
 
         /**
@@ -572,14 +630,29 @@
                     cancelButtonText: '취소'
                 }).then((result) => {
                     if (result.isConfirmed) {
-                        location.href = './deleteBook.php?id=' + encodeURIComponent(bookId) + '&token=' + encodeURIComponent(csrfToken);
+                        submitPostAction('./deleteBook.php', { id: bookId, csrf_token: csrfToken });
                     }
                 });
             } else {
                 if (confirm(`'${bookName}' 도서를 정말 삭제하시겠습니까?`)) {
-                    location.href = './deleteBook.php?id=' + encodeURIComponent(bookId) + '&token=' + encodeURIComponent(csrfToken);
+                    submitPostAction('./deleteBook.php', { id: bookId, csrf_token: csrfToken });
                 }
             }
+        }
+
+        function submitPostAction(actionUrl, fields) {
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = actionUrl;
+            Object.entries(fields).forEach(([k, v]) => {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = k;
+                input.value = v;
+                form.appendChild(input);
+            });
+            document.body.appendChild(form);
+            form.submit();
         }
 
         // =====================================================================

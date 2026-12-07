@@ -70,7 +70,7 @@ $totalRows = mysqli_num_rows($res);
     <meta charset="utf-8">
     <title>고객 게시판 - BookMarket</title>
     <!-- Bootstrap 5.3 CSS 프레임워크 로드 -->
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
 </head>
 <body class="d-flex flex-column h-100">
     <!-- 상단 공통 네비게이션 바 포함 -->

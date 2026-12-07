@@ -22,10 +22,16 @@
 // 세션 시작 및 DB 연결/CSRF 검증 모듈 로드
 require_once "./dbconn.php";
 
+// POST 요청만 허용 (GET 링크를 통한 상태 변경 차단)
+if ($_SERVER["REQUEST_METHOD"] !== "POST") {
+    header("Location: ./cart.php");
+    exit;
+}
+
 // [보안 검증: Medium-01] CSRF 토큰 검증 - 타 사이트에서의 이미지 태그/링크를 통한 장바구니 강제 비우기 차단
-$token = $_GET["csrf_token"] ?? $_POST["csrf_token"] ?? "";
+$token = $_POST["csrf_token"] ?? "";
 if (!verifyCsrfToken($token)) {
-    die("<script>alert('유효하지 않은 요청이거나 보안 토큰(CSRF)이 만료되었습니다.'); location.href='./cart.php';</script>");
+    die("<script>alert('유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.'); location.href='./cart.php';</script>");
 }
 
 // 로그인 세션($_SESSION["sessionId"])은 유지하고 장바구니 세션 변수($_SESSION["cartlist"])만 선택적으로 제거

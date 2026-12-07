@@ -24,10 +24,7 @@
  * ============================================================================
  */
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-require "./dbconn.php";
+require_once "./dbconn.php";
 
 // [1단계: 로그인 여부 확인]
 $sessionId = $_SESSION["sessionId"] ?? "";
@@ -36,15 +33,14 @@ if (empty($sessionId)) {
     exit;
 }
 
-// [2단계: CSRF 토큰 검증]
-// URL 파라미터로 전달된 토큰이 서버 세션에 발급된 토큰과 일치하는지 확인하여 위조된 삭제 요청을 차단합니다.
-if (!verifyCsrfToken($_GET["token"] ?? "")) {
-    echo "<script>alert('잘못된 요청입니다(CSRF 토큰 오류).'); history.back();</script>";
+// [2단계: POST 요청 및 CSRF 토큰 검증]
+if ($_SERVER["REQUEST_METHOD"] !== "POST" || !verifyCsrfToken($_POST["csrf_token"] ?? $_POST["token"] ?? "")) {
+    echo "<script>alert('유효하지 않은 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.'); history.back();</script>";
     exit;
 }
 
 // [3단계: 삭제할 게시글 번호(num) 유효성 검사]
-$num = isset($_GET["num"]) ? (int)$_GET["num"] : 0;
+$num = isset($_POST["num"]) ? (int)$_POST["num"] : 0;
 if ($num <= 0) {
     header("Location: ./boardList.php");
     exit;

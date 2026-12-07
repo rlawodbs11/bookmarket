@@ -210,11 +210,14 @@ renderAdminHeader(
                                 <a href="qnaView.php?q_id=<?php echo (int)$q['q_id']; ?>" class="btn-adm-outline py-1 px-2" style="font-size: 0.78rem;">
                                     <?php echo $q['status'] === '대기중' ? '<i class="bi bi-pencil-fill text-warning"></i> 답변작성' : '<i class="bi bi-eye"></i> 열람/수정'; ?>
                                 </a>
-                                <a href="qnaDelete.php?q_id=<?php echo (int)$q['q_id']; ?>&csrf_token=<?php echo urlencode($csrfToken); ?>"
-                                   class="btn-adm-danger-ghost ms-1"
-                                   onclick="return confirm('이 Q&A 문의를 삭제하시겠습니까?');">
-                                    <i class="bi bi-trash"></i>
-                                </a>
+                                <form action="qnaDelete.php" method="post" class="d-inline m-0"
+                                      onsubmit="return confirm('이 Q&A 문의를 삭제하시겠습니까?');">
+                                    <input type="hidden" name="q_id" value="<?php echo (int)$q['q_id']; ?>">
+                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES); ?>">
+                                    <button type="submit" class="btn-adm-danger-ghost ms-1">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </form>
                             </td>
                         </tr>
                     <?php endforeach; ?>

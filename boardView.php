@@ -62,7 +62,7 @@ $csrfToken = getCsrfToken();
 <head>
     <meta charset="utf-8">
     <title><?php echo htmlspecialchars($board["subject"]); ?> - BookMarket</title>
-    <link href="https://getbootstrap.com/docs/5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/bootstrap.min.css" rel="stylesheet">
 </head>
 <body class="d-flex flex-column h-100">
     <?php require "./menu.php"; ?>
@@ -108,7 +108,11 @@ $csrfToken = getCsrfToken();
                                 <!-- 작성자 본인($board["id"]) 또는 관리자("admin")에게만 수정/삭제 버튼을 렌더링 -->
                                 <?php if ($isOwner): ?>
                                     <a href="./boardUpdate.php?num=<?php echo $board["num"]; ?>" class="btn btn-success">수정</a>
-                                    <a href="./boardDelete.php?num=<?php echo $board["num"]; ?>&token=<?php echo urlencode($csrfToken); ?>" class="btn btn-danger" onclick="return confirm('이 게시글을 정말 삭제하시겠습니까?');">삭제</a>
+                                    <form action="./boardDelete.php" method="post" class="d-inline m-0" onsubmit="return confirm('이 게시글을 정말 삭제하시겠습니까?');">
+                                        <input type="hidden" name="num" value="<?php echo (int)$board["num"]; ?>">
+                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES); ?>">
+                                        <button type="submit" class="btn btn-danger">삭제</button>
+                                    </form>
                                 <?php endif; ?>
                                 <a href="./boardWrite.php" class="btn btn-primary">글쓰기</a>
                             </div>
